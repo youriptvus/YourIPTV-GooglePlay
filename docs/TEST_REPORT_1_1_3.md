@@ -42,10 +42,22 @@ These results apply to the recorded source and diagnostic builds. Any subsequent
 | Repeated network interruption and automatic recovery | Unverified |
 | Long playback or memory soak | Unverified |
 | Source-change and parental guard scenarios | Runtime unverified; applicable logic has automated coverage |
-| Final signed AAB, companion APK and release metadata | Pending preparation and verification |
+| Final signed AAB, companion APK and release metadata | Passed preparation and independent verification |
+| In-place update through Google Play | Not performed; device tests used an isolated package |
 
 ## Preservation and release state
 
 The December 19 comparison found all 304 recorded customer source files and eight archived release files unchanged. Existing production installations, closed-testing configuration and remote repositories were not changed by this local verification work.
 
-No release was uploaded or published. Signed artifact identity, signatures, payload audit and metadata checks remain required before the owner considers publication. Do not interpret this report as an all-tests-passed declaration.
+No release was uploaded or published. Final artifact identity, signatures, payload audit and matching metadata passed. The final build again passed all 543 Play unit tests with no failures/errors/skips and lint with zero errors and 302 warnings. Do not interpret this report as an all-tests-passed declaration.
+
+## Verified local release files
+
+- Bundle: `GooglePlay/YourIPTV-GooglePlay-1.1.3.aab` (5245739 bytes).
+- SHA-256: `dde48dcd6aa628bd4144673d3d66d915aeb9695462e61cb615b616b4aebe5c85`.
+- Identity: `com.youriptv.app`, version `1.1.3`, versionCode `56`, minSdk `24`, targetSdk `36`.
+- Upload signing certificate SHA-256: `4aef8798d4038bb8b20486b96b50af0870bca9d9b244a541a8973f76cecd0539`.
+- Compiled source commit: `4c7f400422f4edc69edc26917a90f91d78904a5b`; subsequent changes record documentation only.
+- Matching metadata: `GooglePlay/release.json`. Private local checks: `_verification/play-companion.apk`, `verification.json` and `build.json`.
+
+Paths are relative to `D:\APK\Releases\YourIPTV\1.1.3`. The existing signing key was reused. No customer release, customer updater JSON, source sync, upload, tester change or Console action was performed. Before any future manual upload, the owner must confirm the version code is still unused and review the unresolved playback findings.

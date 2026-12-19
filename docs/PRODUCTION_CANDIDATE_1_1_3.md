@@ -23,11 +23,11 @@ Play retains the existing package, external signing policy, transport validation
 | Customer-source selection regression | Passed: 593 tests in 75 classes, no failures/errors/skips; lint no errors, 313 warnings. Separate customer checkout remains read-only |
 | Local release-tool tests | Passed: 60 tests, including explicit Play-only preparation/verification and offline build commands |
 | Phone and Android TV behavior | Phone checks recorded below; Android TV testing explicitly skipped by the owner on December 19 |
-| Signed AAB/APK identity, signature and payload audit | Pending |
+| Signed AAB/APK identity, signature and payload audit | Passed: preparation and separate verification of final Play-only artifacts |
 | Customer checkout and previous release preservation | December 19 comparison passed: 304 customer files and eight archived release files unchanged |
 | Upload, production review and publication | Owner-managed; not performed |
 
-Earlier customer and Play results establish the origin of the fixes; they do not certify this combined binary. The phone checks below supplement the host results. TV coverage was explicitly waived by the owner; final packaging remains incomplete. No entire-provider, exhaustive hardware or uninterrupted-playback guarantee is claimed.
+Earlier customer and Play results establish the origin of the fixes; they do not certify this combined binary. The phone checks below supplement the host results. TV coverage was explicitly waived by the owner. Signed local packaging is complete; the limitations below remain. No entire-provider, exhaustive hardware or uninterrupted-playback guarantee is claimed.
 
 Phone checks on December 19 verified actual provider import through bare-domain Xtream login, rejected-login retry and cached-data preservation across restart, sustained Back to live fullscreen, and paused/playing movie and episode returns with saved positions. Movie and episode Resume and Beginning actions worked. Episode completion after seeking near the end automatically started the next episode; the previous episode showed Watched and series history grouped the episodes. The guide followed the clock, preserved deliberate past browsing across resume, and returned to the current slot through Jump to now.
 
@@ -35,7 +35,7 @@ Current and past programme catch-up decoded video, and the owner confirmed audib
 
 The two HEVC Main10 provider movies were compared in normal and preferred-software modes. Normal mode selected the hardware HEVC decoder; one file reported a decoding failure and the other attempted software fallback after hardware initialization failed. Preferred-software mode actually allocated Android's software HEVC decoder. Neither file produced usable video or advancing progress during the observations: at least 50 seconds for each software case. A compatible AVC movie played in normal mode and produced video with the software AVC decoder in the control test. These observations do not establish a universal hardware limitation or isolate the cause to the source, decoder, playback engine or throughput. Decoder selection code and its default have not changed in this candidate. The temporary software preference was restored to its original effective Off setting through normal Settings.
 
-Applicable query-token provider archives and final release verification remain unverified. TV testing is skipped at the owner's request. Do not treat this candidate as ready for publication while the required acceptance and release-verification gates remain open.
+Applicable query-token provider archives remain runtime-unverified. TV testing is skipped at the owner's request. Signed release verification passed, but the observed playback limitations remain unresolved; this is not an all-tests-passed or publication-readiness declaration.
 
 ## Device acceptance required
 
@@ -44,3 +44,7 @@ Use only the owner-authorized phone and TV. Inspect installed package/version/si
 Exercise fresh and cached failed authentication, same-entry retry and correction, account-dependent guide suppression across restart, actual provider import and playback, guide clock following/manual browsing/Jump to now, sustained Back across guide/fullscreen, archive/movie/episode position and play/pause restoration, parental/source-change guards and ordinary short Back. Query-token archive handling has automated coverage but needs an applicable actual provider source for runtime acceptance.
 
 Complete final automated checks after any correction, then verify the signed artifact and matching release metadata from actual bytes. Preserve old release directories. Final publication and all Console/GitHub actions remain with the owner.
+
+## Final local artifacts
+
+Built from source commit `4c7f400422f4edc69edc26917a90f91d78904a5b`. A later documentation-only commit records these results without changing the compiled source or immutable artifacts. The Play-only output is `D:\APK\Releases\YourIPTV\1.1.3\GooglePlay\YourIPTV-GooglePlay-1.1.3.aab` with `release.json`. The companion APK and verification records are under `_verification` in the same version directory. No customer release or updater metadata was generated. See [test report](TEST_REPORT_1_1_3.md) for the checksum, coverage and limitations.
