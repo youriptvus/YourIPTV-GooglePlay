@@ -70,7 +70,7 @@ class PlaylistEditingTest {
         val editor = ui("PlaylistEditActivity.kt")
         assertTrue(editor.contains("name.setText(p.name); url.setText(p.url); user.setText(p.username); pass.setText(p.password)"))
         assertTrue(editor.contains("epg.setText(p.epgUrl); ua.setText(p.userAgent)"))
-        assertTrue(editor.contains("id = base?.id ?: 0L"))
+        assertTrue(editor.contains("id = saveState.targetId"))
         assertTrue(editor.contains("username = if (t == SourceType.XTREAM) username else \"\""))
         assertTrue(editor.contains("password = if (t == SourceType.XTREAM) password else \"\""))
         assertTrue(editor.contains("base.url != p.url || base.username != p.username || base.password != p.password"))
@@ -90,7 +90,7 @@ class PlaylistEditingTest {
         assertTrue(open.contains("id != 0L && editing == null"))
         assertTrue(open.contains("This playlist no longer exists."))
         assertTrue(open.contains("finish()"))
-        val save = editor.substringAfter("val id = app.repo.savePlaylist(p)").substringBefore("lifecycleScope.launch")
+        val save = editor.substringAfter("val id = app.repo.savePlaylist(p.copy(id = saveState.targetId))").substringBefore("lifecycleScope.launch")
         assertTrue(save.contains("if (id <= 0)"))
         assertTrue(save.contains("if (saved == null)"))
         val repository = source("java/com/youriptv/app/data/Repository.kt")
@@ -141,7 +141,7 @@ class PlaylistEditingTest {
         val persist = editor.substringAfter("private fun savePlaylist(").substringBefore("companion object")
         assertTrue(persist.contains("if (busy || isFinishing || !authorization.isAuthorized || !flow.isCurrentPolicy(visitPolicy)) return"))
         assertTrue(persist.contains("val keepPrevious = previousActive != id && app.repo.playlist(previousActive) != null"))
-        assertTrue(persist.contains("if (!keepPrevious) app.settings.activePlaylistId = id"))
+        assertFalse("A failed new login must not become active", persist.contains("if (!keepPrevious) app.settings.activePlaylistId = id"))
         assertTrue(persist.contains("Refresher.refreshAll(saved)"))
     }
 }

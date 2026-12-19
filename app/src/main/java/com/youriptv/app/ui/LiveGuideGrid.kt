@@ -48,6 +48,7 @@ class LiveGuideGrid(
     private val app get() = YourIptvApp.instance
     // Each actionable guide row also provides a full 48dp phone touch target.
     private val state = GuideState(activity, channelWidthDp = if (activity.resources.getBoolean(R.bool.is_portrait)) 180f else 260f)
+    private val timeFollow = GuideTimeFollow()
     private val cache = GuideProgramCache(app)
     private val rowHeight = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, 48f, activity.resources.displayMetrics,
@@ -117,18 +118,20 @@ class LiveGuideGrid(
         adapter.notifyDataSetChanged()
         if (channels.isNotEmpty()) {
             layout?.scrollToPositionWithOffset(snapshot.firstIn(channels), snapshot.firstOffset)
-            if (hadFocus) rows.post {
-                // A late layout callback must never pull focus back after customer navigation/input.
-                if (navigationGeneration == navigation && interactionGeneration() == interaction &&
-                    rows.hasWindowFocus() && rows.hasFocus() && rows.adapter === adapter &&
-                    channels === committedChannels && state.focusTime == snapshot.focusTime &&
-                    state.windowStart == snapshot.windowStart) {
-                    state.focusedRow = targetRow
-                    rows.findViewHolderForAdapterPosition(targetRow)?.itemView?.requestFocus()
-                }
-            }
         }
         refreshMarks()
+        // Refresh can advance an on-air guide. Guard its resulting position, not the old clock snapshot.
+        val refreshedTime = GuideTimePosition(state.focusTime, state.windowStart)
+        if (channels.isNotEmpty() && hadFocus) rows.post {
+            // A late layout callback must never pull focus back after customer navigation/input.
+            if (navigationGeneration == navigation && interactionGeneration() == interaction &&
+                rows.hasWindowFocus() && rows.hasFocus() && rows.adapter === adapter &&
+                channels === committedChannels && state.focusTime == refreshedTime.focusTime &&
+                state.windowStart == refreshedTime.windowStart) {
+                state.focusedRow = targetRow
+                rows.findViewHolderForAdapterPosition(targetRow)?.itemView?.requestFocus()
+            }
+        }
     }
 
     /** Reminder and recording markers; they change in dialogs and in the background. */
@@ -290,6 +293,13 @@ class LiveGuideGrid(
     }
 
     fun refresh() {
+        val clockPosition = timeFollow.refreshedPosition(System.currentTimeMillis(),
+            GuideTimePosition(state.focusTime, state.windowStart))
+        if (clockPosition.focusTime != state.focusTime || clockPosition.windowStart != state.windowStart) {
+            state.focusTime = clockPosition.focusTime
+            state.windowStart = clockPosition.windowStart
+            focusedLookup = null
+        }
         val updated = guideSettings()
         if (updated != settingsSnapshot) {
             settingsSnapshot = updated
@@ -323,7 +333,9 @@ class LiveGuideGrid(
     }
 
     private fun resetTime() {
-        state.openAtNow(System.currentTimeMillis())
+        val position = timeFollow.openAtNow(System.currentTimeMillis())
+        state.focusTime = position.focusTime
+        state.windowStart = position.windowStart
     }
 
     /** True when the focused cell is the programme on air now (or "now" itself on a channel without guide data). */
@@ -335,7 +347,7 @@ class LiveGuideGrid(
         else state.focusTime > now - GuideNavigation.STEP_MS && state.focusTime <= now + 60_000L
     }
 
-    /** Explicit opening resets time; refresh and committed updates keep the user's current browsing position. */
+    /** Explicit opening follows now again; ordinary refreshes retain deliberately browsed guide times. */
     fun openAtNow() {
         navigationGeneration++
         guideSearchJob?.cancel()
@@ -351,6 +363,7 @@ class LiveGuideGrid(
     private fun maxTime() = System.currentTimeMillis() + app.settings.epgFutureDays * 86_400_000L
 
     private fun jumpBy(deltaMs: Long) {
+        timeFollow.browseTime()
         val t = (state.focusTime + deltaMs).coerceIn(minTime(), maxTime())
         state.windowStart = t - t % GuideNavigation.STEP_MS
         state.focusTime = t
@@ -386,6 +399,7 @@ class LiveGuideGrid(
 
     private fun moveTime(forward: Boolean) {
         val channel = channels.getOrNull(state.focusedRow) ?: return
+        timeFollow.browseTime()
         val target = GuideNavigation.targetTime(state.focusTime, selectedProgrammes(channel), forward, minTime(), maxTime())
         state.windowStart = GuideNavigation.windowFor(state.windowStart, target, state.span)
         state.focusTime = maxOf(target, state.windowStart)
@@ -508,6 +522,7 @@ class LiveGuideGrid(
                     rows.adapter !== adapter || !rows.hasWindowFocus()) return@launch
                 if (match == null) Dialogs.toast(activity, "Nothing found for \"$text\" in this view")
                 else {
+                    timeFollow.browseTime()
                     focus(match.first)
                     state.windowStart = maxOf(match.second.start, now).let { it - it % GuideNavigation.STEP_MS }
                     state.focusTime = maxOf(match.second.start, now)
@@ -542,11 +557,11 @@ class LiveGuideGrid(
                     if (position != RecyclerView.NO_POSITION) {
                         state.focusedRow = position
                         if (event.x > state.channelWidth && view.width > state.channelWidth) {
+                            timeFollow.browseTime()
                             val pxPerMs = (view.width - state.channelWidth) / state.span
                             state.focusTime = state.windowStart + ((event.x - state.channelWidth) / pxPerMs).toLong()
                         } else {
-                            state.focusTime = System.currentTimeMillis()
-                            state.windowStart = GuideNavigation.windowFor(state.windowStart, state.focusTime, state.span)
+                            resetTime()
                         }
                         refresh()
                     }

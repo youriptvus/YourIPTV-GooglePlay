@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
+import androidx.core.widget.doAfterTextChanged
 import com.youriptv.app.R
 import com.youriptv.app.YourIptvApp
 import com.youriptv.app.data.Playlist
@@ -31,6 +32,7 @@ class PlaylistEditActivity : RemoteActivity() {
     private lateinit var editor: View
     private var editorVisit = 0L
     private val playlistId get() = intent.getLongExtra(EXTRA_ID, 0L)
+    private val saveState by lazy { PlaylistEditorSaveState(playlistId) }
     private val authorization by lazy { PlaylistEditAuthorization(existingPlaylist = playlistId != 0L) }
     private val flow get() = app.settingsFlow
     private val editorRoute get() = SettingsFlowAuthorization.Route(SettingsFlowAuthorization.Destination.EDITOR, playlistId)
@@ -71,7 +73,7 @@ class PlaylistEditActivity : RemoteActivity() {
         pass = findViewById(R.id.f_pass)
         showPassword = findViewById(R.id.btn_password_visibility)
         showPassword.setOnClickListener {
-            if (authorization.isAuthorized && !isFinishing && flow.isCurrentPolicy(visitPolicy) && (!inheritedSettings || flow.isAuthorized(this))) setPasswordVisible(!passwordVisible)
+            if (!busy && authorization.isAuthorized && !isFinishing && flow.isCurrentPolicy(visitPolicy) && (!inheritedSettings || flow.isAuthorized(this))) setPasswordVisible(!passwordVisible)
         }
         setPasswordVisible(false)
         epg = findViewById(R.id.f_epg)
@@ -88,7 +90,10 @@ class PlaylistEditActivity : RemoteActivity() {
                 setOnClickListener { setType(SourceType.XTREAM, simplified = true) }
             }.also { (btnXtream.parent as ViewGroup).addView(it, 0) }
         }
-        listOf(name, url, user, pass, epg, ua).forEach { it.isSaveEnabled = false }
+        listOf(name, url, user, pass, epg, ua).forEach { field ->
+            field.isSaveEnabled = false
+            field.doAfterTextChanged { if (!busy) status.text = "" }
+        }
 
         btnXtream.setOnClickListener { setType(SourceType.XTREAM) }
         btnM3u.setOnClickListener { setType(SourceType.M3U) }
@@ -116,9 +121,10 @@ class PlaylistEditActivity : RemoteActivity() {
             epg.setText(p.epgUrl); ua.setText(p.userAgent)
             type = p.type
         }
+        // Existing preset profiles stay ordinary Xtream profiles with their original stored connection.
         btnPreset?.visibility = if (editing == null) View.VISIBLE else View.GONE
         setType(type, simplified = presetMode)
-        btnSave.isEnabled = !busy
+        setEditorBusy(busy)
         editor.visibility = View.VISIBLE
         (if (editing == null) btnXtream else name).requestFocus()
     }
@@ -201,6 +207,8 @@ class PlaylistEditActivity : RemoteActivity() {
     }
 
     private fun setType(t: SourceType, simplified: Boolean = false) {
+        if (busy) return
+        status.text = ""
         setPasswordVisible(false)
         type = t
         presetMode = simplified && preset != null && editing == null && t == SourceType.XTREAM
@@ -256,9 +264,8 @@ class PlaylistEditActivity : RemoteActivity() {
         val displayName = name.text.toString().trim().ifEmpty {
             runCatching { java.net.URI(server).host }.getOrNull() ?: "Playlist"
         }
-        val base = editing
         val p = Playlist(
-            id = base?.id ?: 0L, name = displayName, type = t, url = server,
+            id = saveState.targetId, name = displayName, type = t, url = server,
             username = if (t == SourceType.XTREAM) username else "", password = if (t == SourceType.XTREAM) password else "",
             epgUrl = epg.text.toString().trim(), userAgent = ua.text.toString().trim(),
         )
@@ -278,20 +285,25 @@ class PlaylistEditActivity : RemoteActivity() {
             epg.requestFocus()
             return
         }
-        val base = editing
-        val sourceChanged = base == null || base.type != p.type || base.url != p.url || base.username != p.username || base.password != p.password
+        val base = saveState.targetId.takeIf { it != 0L }?.let { app.repo.playlist(it) }
+        if (!saveState.canSaveTarget(base != null)) {
+            status.text = "Playlist no longer exists. Return to Playlists and try again."
+            return
+        }
+        val sourceChanged = base == null || base.type != p.type || base.url != p.url || base.username != p.username || base.password != p.password || base.userAgent != p.userAgent
+        val refreshRequired = saveState.shouldRefresh(sourceChanged, base?.epgUrl != p.epgUrl,
+            hasLoadedCatalog = base != null && app.repo.hasUsableCatalog(base.id),
+            previousLoadFailed = base?.lastRefreshError?.isNotBlank() == true || base?.epgLastError?.isNotBlank() == true)
         val previousActive = app.settings.activePlaylistId
-        val id = app.repo.savePlaylist(p)
+        val id = app.repo.savePlaylist(p.copy(id = saveState.targetId))
         if (id <= 0) { status.text = "Could not save the playlist."; return }
+        if (!saveState.saved(id, refreshRequired)) { status.text = "Could not save the playlist. Return to Playlists and try again."; return }
         val saved = app.repo.playlist(id)
         if (saved == null) { status.text = "Playlist no longer exists. Return to Playlists and try again."; return }
-        if (!sourceChanged && base?.epgUrl == p.epgUrl) { app.settings.activePlaylistId = id; finish(); return }
+        if (!refreshRequired) { app.settings.activePlaylistId = id; finish(); return }
         // Keep the current working playlist active until the saved one actually loads.
         val keepPrevious = previousActive != id && app.repo.playlist(previousActive) != null
-        if (!keepPrevious) app.settings.activePlaylistId = id
-
-        busy = true
-        btnSave.isEnabled = false
+        setEditorBusy(true)
         status.text = "Connecting to provider…"
         val visit = editorVisit
         lifecycleScope.launch {
@@ -303,11 +315,12 @@ class PlaylistEditActivity : RemoteActivity() {
             busy = false
             if (!authorization.isCurrent(visit) || !authorization.isAuthorized || !flow.isCurrentPolicy(visitPolicy) ||
                 (inheritedSettings && !flow.isAuthorized(this@PlaylistEditActivity))) {
-                if (authorization.isAuthorized && flow.isCurrentPolicy(visitPolicy) && (!inheritedSettings || flow.isAuthorized(this@PlaylistEditActivity))) btnSave.isEnabled = true
+                if (authorization.isAuthorized && flow.isCurrentPolicy(visitPolicy) && (!inheritedSettings || flow.isAuthorized(this@PlaylistEditActivity))) setEditorBusy(false)
                 return@launch
             }
-            btnSave.isEnabled = true
+            setEditorBusy(false)
             result.onSuccess { warning ->
+                if (!saveState.refreshSucceeded(id)) return@onSuccess
                 app.settings.activePlaylistId = id
                 val fresh = app.repo.playlist(id)
                 val summary = fresh?.let { "Loaded ${it.liveCount} channels, ${it.movieCount} movies, ${it.seriesCount} series." }.orEmpty()
@@ -315,9 +328,16 @@ class PlaylistEditActivity : RemoteActivity() {
                 finish()
             }.onFailure { e ->
                 val kept = if (keepPrevious) " Your active playlist was not changed." else ""
-                status.text = "Saved, but loading failed: ${Nav.describeError(e)}$kept\nCheck the details and choose Save again, or refresh later from Playlists."
+                status.text = "Playlist not loaded. ${Nav.describeError(e)}$kept\nCorrect the connection details and choose Save and load to retry."
             }
         }
+    }
+
+    private fun setEditorBusy(value: Boolean) {
+        busy = value
+        btnPreset?.isEnabled = !value
+        listOf<View>(name, url, user, pass, epg, ua, showPassword, btnM3u, btnXtream, btnSave)
+            .forEach { it.isEnabled = !value }
     }
 
     companion object {

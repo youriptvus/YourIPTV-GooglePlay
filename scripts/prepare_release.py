@@ -1,8 +1,9 @@
-"""Prepare a future, owner-authorized local release pair; never publish anything.
+"""Prepare a future, owner-authorized local release; never publish anything.
 
 The protected published baseline cannot be rebuilt by this entry point. Plan and
-verify do not build. Prepare stages both signed distributions, verifies them and
-activates a previously absent version directory only after every gate passes.
+verify do not build. Prepare stages the explicitly selected signed distributions
+and activates an absent version directory only after every verification passes.
+The default remains both distributions; --distribution play is Play-only.
 """
 from __future__ import annotations
 
@@ -77,7 +78,13 @@ def configuration(path):
     return config
 
 
-def validate_identity(version, code, highest_play, previous_customer, confirmed, shared, config):
+def selected_distributions(distribution="both"):
+    require(distribution in ("both", "play"), "Select both distributions or Play explicitly.")
+    return ("play", "customer") if distribution == "both" else ("play",)
+
+
+def validate_identity(version, code, highest_play, previous_customer, confirmed, shared, config, *, distribution="both"):
+    selected_distributions(distribution)
     require(bool(VERSION_PATTERN.fullmatch(version)) and version not in (".", ".."), "Invalid version name.")
     require(type(code) is int and 0 < code <= 2100000000, "Invalid Android version code.")
     require(version != config["protectedVersionName"] and code > config["protectedVersionCode"],
@@ -87,8 +94,9 @@ def validate_identity(version, code, highest_play, previous_customer, confirmed,
     require(confirmed, "Confirm the latest uploaded Play version history explicitly.")
     require(type(highest_play) is int and highest_play >= config["protectedVersionCode"] and code > highest_play,
             "Version code must exceed the confirmed highest Play upload.")
-    require(type(previous_customer) is int and 0 <= previous_customer < code,
-            "Previous customer code must be a lower published code; it is not a minimum supported client.")
+    if distribution == "both":
+        require(type(previous_customer) is int and 0 <= previous_customer < code,
+                "Previous customer code must be a lower published code; it is not a minimum supported client.")
 
 
 def canonical_customer_url(value, version):
@@ -129,9 +137,10 @@ def source_provenance(root, terms):
 
 
 def release_plan(args, config, *, root=ROOT, provenance=source_provenance):
+    distribution = getattr(args, "distribution", "both")
     validate_identity(args.version, args.version_code, args.highest_play_code,
                       args.previous_customer_code, args.play_history_confirmed,
-                      properties(root / "version.properties"), config)
+                      properties(root / "version.properties"), config, distribution=distribution)
     terms = public_guard.load_restricted_terms(args.restricted_terms_file)
     origin = provenance(root, terms)
     output = args.output_root.resolve()
@@ -142,7 +151,8 @@ def release_plan(args, config, *, root=ROOT, provenance=source_provenance):
     require(bool(notes) and len(notes) <= 16000, "Supply nonempty release notes of at most 16000 characters.")
     require(public_guard.audit_files({"release-notes.txt": notes.encode()}, terms)["passed"],
             "Release notes failed the publication audit.")
-    customer_url = canonical_customer_url(args.customer_apk_url, args.version)
+    customer_url = (canonical_customer_url(args.customer_apk_url, args.version)
+                    if distribution == "both" else None)
     result = {"schemaVersion": 1, "versionName": args.version, "versionCode": args.version_code,
               "highestPlayCodeConfirmed": args.highest_play_code,
               "previousCustomerCode": args.previous_customer_code, **origin,
@@ -150,18 +160,24 @@ def release_plan(args, config, *, root=ROOT, provenance=source_provenance):
               "customerApkUrl": customer_url, "releaseNotes": notes,
               "publication": "manual; no network publishing is implemented",
               "toolchain": config["toolchain"],
-              "buildCommands": build_commands(root)}
+              "buildCommands": build_commands(root, distribution=distribution)}
+    if distribution == "play":
+        result["distribution"] = "play"
+        result.pop("previousCustomerCode")
+        result.pop("customerApkUrl")
     return result, terms
 
 
-def build_commands(root=ROOT):
+def build_commands(root=ROOT, *, distribution="both"):
+    selected = selected_distributions(distribution)
     wrapper = str(root / ("gradlew.bat" if os.name == "nt" else "gradlew"))
-    common = [wrapper, "--no-daemon", "--max-workers=1", "--console=plain",
+    common = [wrapper, "--offline", "--no-daemon", "--max-workers=1", "--console=plain",
               "-Dorg.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8",
               "-Pkotlin.compiler.execution.strategy=in-process"]
-    return {"play": common + ["-Pdistribution=play", "testReleaseUnitTest", "lintRelease",
+    commands = {"play": common + ["-Pdistribution=play", "testReleaseUnitTest", "lintRelease",
                                "assembleRelease", "bundleRelease"],
             "customer": common + ["-Pdistribution=customer", "testReleaseUnitTest", "lintRelease", "assembleRelease"]}
+    return {name: commands[name] for name in selected}
 
 
 def toolchain(args, config):
@@ -190,9 +206,10 @@ def toolchain(args, config):
 
 def signing_inputs(args, root=ROOT):
     result = {}
-    for distribution, option in (("play", args.play_signing_properties), ("customer", args.customer_signing_properties)):
+    for distribution in selected_distributions(getattr(args, "distribution", "both")):
+        option = getattr(args, distribution + "_signing_properties", None)
         value = option or os.environ.get(SIGNING_ENV[distribution])
-        require(bool(value), "Both independent external signing configurations are required.")
+        require(bool(value), "An independent external signing configuration is required for each selected distribution.")
         path = Path(value).resolve()
         require(path.is_file() and not path.is_relative_to(root.resolve()) and
                 not path.is_relative_to(root.parent / "YourIPTV"), "Signing configuration must remain outside both repositories.")
@@ -256,14 +273,20 @@ def apk_identity(path, tools, version, code, minimum, config, expected_certifica
             "permissions": sorted(permissions), "signatureVerified": True}
 
 
-def verify_pair(directory, config, tools, terms, *, expected=None, root=ROOT):
+def verify_pair(directory, config, tools, terms, *, expected=None, root=ROOT, distribution="both"):
+    selected_distributions(distribution)
+    if distribution == "play":
+        require(not (directory / "GitHub").exists(), "Play-only verification cannot accept a mixed release directory.")
     records, audits = {}, {}
-    for distribution, folder, suffix, minimum, cert_key in (
+    variants = (
         ("google-play", "GooglePlay", "aab", config["playMinSdk"], "playUploadCertificateSha256"),
-        ("customer-github", "GitHub", "apk", config["customerMinSdk"], "customerCertificateSha256")):
+        ("customer-github", "GitHub", "apk", config["customerMinSdk"], "customerCertificateSha256"))
+    for name, folder, suffix, minimum, cert_key in variants:
+        if distribution == "play" and name != "google-play":
+            continue
         record = json.loads((directory / folder / "release.json").read_text(encoding="utf-8"))
-        records[distribution] = record
-        require(record.get("schemaVersion") == 1 and record.get("distribution") == distribution and
+        records[name] = record
+        require(record.get("schemaVersion") == 1 and record.get("distribution") == name and
                 record.get("applicationId") == config["applicationId"] and
                 record.get("applicationName") == config["applicationName"], "Release record identity mismatch.")
         version, code = record.get("versionName", ""), record.get("versionCode")
@@ -280,19 +303,23 @@ def verify_pair(directory, config, tools, terms, *, expected=None, root=ROOT):
         require(record.get("artifactType") == suffix, "Artifact type mismatch.")
         require(public_guard.audit_files({"release.json": json.dumps(record).encode()}, terms)["passed"],
                 "Release metadata failed its publication audit.")
-        audits[distribution] = artifact_payload_audit(path, terms)
-    play, customer = records["google-play"], records["customer-github"]
-    require(all(play.get(key) == customer.get(key) for key in ("versionName", "versionCode", "sourceCommit", "builtUtc", "releaseNotes")),
-            "Distributions do not share one release identity and source commit.")
+        audits[name] = artifact_payload_audit(path, terms)
+    play = records["google-play"]
+    if distribution == "both":
+        customer = records["customer-github"]
+        require(all(play.get(key) == customer.get(key) for key in ("versionName", "versionCode", "sourceCommit", "builtUtc", "releaseNotes")),
+                "Distributions do not share one release identity and source commit.")
     if expected:
+        require(expected.get("distribution", "both") == distribution, "Release selection differs from the approved plan.")
         require(all(play.get(key) == expected.get(key) for key in ("versionName", "versionCode", "sourceCommit")),
                 "Built release differs from the approved plan.")
-    update = json.loads((directory / "GitHub" / "update.json").read_text(encoding="utf-8"))
-    expected_update = updater_record(customer, customer.get("previousVersionCode"), customer.get("downloadUrl"))
-    require(update == expected_update, "Legacy updater metadata does not match the customer APK.")
-    audits["customerManifest"] = apk_identity(directory / "GitHub" / customer["artifact"], tools,
-        customer["versionName"], customer["versionCode"], config["customerMinSdk"], config,
-        config["customerCertificateSha256"], customer=True)
+    if distribution == "both":
+        update = json.loads((directory / "GitHub" / "update.json").read_text(encoding="utf-8"))
+        expected_update = updater_record(customer, customer.get("previousVersionCode"), customer.get("downloadUrl"))
+        require(update == expected_update, "Legacy updater metadata does not match the customer APK.")
+        audits["customerManifest"] = apk_identity(directory / "GitHub" / customer["artifact"], tools,
+            customer["versionName"], customer["versionCode"], config["customerMinSdk"], config,
+            config["customerCertificateSha256"], customer=True)
     companion = directory / "_verification" / "play-companion.apk"
     artifact_payload_audit(companion, terms)
     # The existing comprehensive Play verifier checks AAB+APK compiled manifests,
@@ -372,36 +399,44 @@ def exclusive_stage(output, version):
 
 def prepare(args, plan, config, tools, terms, *, root=ROOT, runner=command, verifier=verify_pair):
     require(args.authorize_release, "Prepare requires --authorize-release for this future version.")
+    distribution = getattr(args, "distribution", "both")
+    selected = selected_distributions(distribution)
+    require(plan.get("distribution", "both") == distribution, "Release selection differs from the approved plan.")
+    commands = build_commands(root, distribution=distribution)
     signing = signing_inputs(args, root)
     output = args.output_root.resolve()
     with exclusive_stage(output, plan["versionName"]) as stage:
         environment = os.environ.copy()
+        if distribution == "play":
+            environment.pop(SIGNING_ENV["customer"], None)
         environment["JAVA_HOME"] = str(tools["java"].parent.parent)
         if args.sdk:
             environment["ANDROID_SDK_ROOT"] = str(args.sdk.resolve())
-        for distribution in ("play", "customer"):
-            environment[SIGNING_ENV[distribution]] = str(signing[distribution])
-            runner(build_commands(root)[distribution], cwd=root, env=environment, timeout=3600)
+        for name in selected:
+            environment[SIGNING_ENV[name]] = str(signing[name])
+            runner(commands[name], cwd=root, env=environment, timeout=3600)
         require(source_provenance(root, terms)["sourceCommit"] == plan["sourceCommit"], "Source changed during release preparation.")
         version = plan["versionName"]
-        for folder in ("GooglePlay", "GitHub", "_verification"):
+        for folder in (("GooglePlay", "GitHub", "_verification") if distribution == "both" else ("GooglePlay", "_verification")):
             (stage / folder).mkdir()
         artifacts = {
             "google-play": (root / "app/build/play/outputs/bundle/release/app-release.aab", stage / "GooglePlay" / f"YourIPTV-GooglePlay-{version}.aab"),
             "customer-github": (root / "app/build/customer/outputs/apk/release/app-release.apk", stage / "GitHub" / f"YourIPTV-GitHub-{version}.apk")}
+        if distribution == "play":
+            artifacts.pop("customer-github")
         built_utc = datetime.now(timezone.utc).isoformat()
-        for distribution, (source, destination) in artifacts.items():
+        for name, (source, destination) in artifacts.items():
             require(source.is_file() and not source.is_symlink(), "Expected signed build output is missing.")
             shutil.copyfile(source, destination)
-            record = artifact_record(destination, plan, config, distribution, built_utc)
+            record = artifact_record(destination, plan, config, name, built_utc)
             write_json(destination.parent / "release.json", record)
-            if distribution == "customer-github":
+            if name == "customer-github":
                 write_json(destination.parent / "update.json", updater_record(record, plan["previousCustomerCode"], plan["customerApkUrl"]))
         shutil.copyfile(root / "app/build/play/outputs/apk/release/app-release.apk", stage / "_verification/play-companion.apk")
-        result = verifier(stage, config, tools, terms, expected=plan, root=root)
-        require(result.get("passed") is True, "Final pair verification failed.")
+        result = verifier(stage, config, tools, terms, expected=plan, root=root, distribution=distribution)
+        require(result.get("passed") is True, "Final release verification failed.")
         write_json(stage / "_verification/verification.json", result)
-        write_json(stage / "_verification/build.json", {"toolchain": config["toolchain"], "commands": build_commands(root),
+        write_json(stage / "_verification/build.json", {"toolchain": config["toolchain"], "commands": commands,
                                                        "sourceCommit": plan["sourceCommit"], "publication": "not performed"})
         # Every local artifact/record is complete before the absent version folder becomes visible.
         require(not (output / version).exists(), "Version directory appeared during preparation; nothing was replaced.")
@@ -415,6 +450,8 @@ def parser():
     for operation in ("plan", "prepare", "verify"):
         sub = commands.add_parser(operation)
         sub.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+        sub.add_argument("--distribution", choices=("both", "play"), default="both",
+                         help="Explicit release selection; defaults to both distributions.")
         sub.add_argument("--restricted-terms-file", type=Path)
         for name in ("java", "sdk", "bundletool"):
             sub.add_argument("--" + name, type=Path)
@@ -424,10 +461,10 @@ def parser():
         sub.add_argument("--version", required=True)
         sub.add_argument("--version-code", type=int, required=True)
         sub.add_argument("--highest-play-code", type=int, required=True)
-        sub.add_argument("--previous-customer-code", type=int, required=True)
+        sub.add_argument("--previous-customer-code", type=int, help="Required when --distribution is both.")
         sub.add_argument("--play-history-confirmed", action="store_true")
         sub.add_argument("--release-notes", type=Path, required=True)
-        sub.add_argument("--customer-apk-url", required=True)
+        sub.add_argument("--customer-apk-url", help="Required when --distribution is both.")
         sub.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT)
         if operation == "prepare":
             sub.add_argument("--authorize-release", action="store_true")
@@ -442,7 +479,8 @@ def main(argv=None):
         config = configuration(args.config)
         if args.operation == "verify":
             terms = public_guard.load_restricted_terms(args.restricted_terms_file)
-            result = verify_pair(args.release_dir.resolve(), config, toolchain(args, config), terms)
+            result = verify_pair(args.release_dir.resolve(), config, toolchain(args, config), terms,
+                                 distribution=args.distribution)
         else:
             plan, terms = release_plan(args, config)
             result = plan if args.operation == "plan" else prepare(args, plan, config, toolchain(args, config), terms)

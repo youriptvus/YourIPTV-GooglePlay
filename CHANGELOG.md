@@ -1,5 +1,16 @@
 # YourIPTV release notes
 
+## 1.1.3 (version code 56) - local production candidate
+
+- Keep held Back active across Android window changes so releasing the key does not immediately leave full-screen playback.
+- Restore movie, episode and catch-up position and paused/playing state after returning from the guide or a temporary interruption. Prefer the current live preview and recheck source, category and parental restrictions.
+- Preserve provider query parameters in compatible M3U catch-up links and display the committed guide-update time.
+- Explain rejected credentials, expired/disabled accounts, malformed provider responses and connection failures separately, without exposing private connection details.
+- Retry failed saves in the same playlist entry, preserve working data and the prior active playlist, and stop account-dependent guide requests after an account rejection until corrected. Explicit independent guides remain usable.
+- Let the guide follow current time during ordinary refresh/resume while preserving deliberate past/future browsing until Jump to now or an explicit guide opening.
+- Preserve the existing Play package, signing configuration, automatic-protection compatibility, Settings Lock defaults and saved user choices. No customer updater or video-capture exclusion is added to Play.
+- Development is local on a separate candidate branch. Phone checks are recorded and TV testing was skipped by the owner. Signed-artifact verification is pending; no upload, publication or tester/track changes have occurred. The existing 1.1.2/code54 artifacts remain unchanged.
+
 ## Unreleased development
 
 - Establish one shared phone/TV source with selected Play and customer delivery hooks, controlled one-way source export and explicitly authorized local dual release preparation.

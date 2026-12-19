@@ -41,6 +41,14 @@ Use a separate local clone at the reviewed customer baseline for candidate prepa
 
 ## Future explicitly authorized local releases
 
+### Current owner-authorized Play-only candidate
+
+The owner authorized `release/1.1.3-production-candidate` as a local exception to the normal main-branch development procedure. Version 1.1.3/code56 is a new candidate; the owner confirmed the highest Play upload as code54 on December 12, 2026. The separate customer checkout and existing published artifacts are preserved. No source synchronization or remote publication runs during this preparation.
+
+For this scope, use explicit `--distribution play` with `scripts/prepare_release.py plan`, `prepare` and `verify`. This selection requires the Play upload signing configuration and the normal source/privacy, confirmed-history, version, artifact and signature gates. It builds only the Play AAB and a private verification APK, with `GooglePlay/release.json`; it does not build a customer release or create customer updater metadata. The default remains `both` for separately authorized paired releases.
+
+Finish the combined host checks and the authorized device acceptance before final preparation. On December 19 the owner explicitly skipped Android TV testing for this candidate; record that coverage as skipped, never passed. Phone findings and remaining limitations must accompany the local candidate. Commit reviewed source locally before running the release tool. Supply `--version 1.1.3 --version-code 56 --highest-play-code 54 --play-history-confirmed`, release notes, the external restricted-term file and the existing external upload signing configuration. Release Gradle commands use offline dependency resolution and require the cached wrapper/toolchain. Keep signing values private. Verify with the same explicit `--distribution play` selection; do not treat a debug test APK as a signed release. Production access, upload, review and publication remain owner-managed.
+
 Version 1.1.1/code52 and its existing closed test are protected during this migration. Do not rebuild or republish it, bump the version for infrastructure, modify testers/links/tracks, or upload another AAB.
 
 For a future version the owner explicitly requests, update version.properties once, synchronize CHANGELOG.md/docs/RELEASE_NOTES.md and confirm an unused versionCode above the highest Play upload. Signing properties and keys must be outside both repositories. Supply the independent environment variables YOURIPTV_UPLOAD_SIGNING_PROPERTIES and YOURIPTV_CUSTOMER_SIGNING_PROPERTIES, the private restricted-term JSON, JDK21, Android SDK and bundletool.
