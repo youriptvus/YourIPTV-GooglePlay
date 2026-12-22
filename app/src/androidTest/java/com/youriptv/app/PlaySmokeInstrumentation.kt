@@ -542,9 +542,13 @@ class PlaySmokeInstrumentation : Instrumentation() {
         val prefix = "play_smoke_${name}_"
         return object : ContextWrapper(targetContext) {
             override fun getApplicationContext(): Context = this
+            override fun getDatabasePath(name: String): java.io.File = baseContext.getDatabasePath(prefix + name)
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
                 baseContext.getSharedPreferences(prefix + name, mode)
-        }.also { it.getSharedPreferences("settings", 0).edit().clear().commit() }
+        }.also {
+            it.getSharedPreferences("settings", 0).edit().clear().commit()
+            targetContext.deleteDatabase(prefix + "local-admin.db")
+        }
     }
 
     private fun launch(type: Class<out Activity>): Activity =

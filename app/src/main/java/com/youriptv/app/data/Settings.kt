@@ -4,19 +4,28 @@ import android.content.Context
 import com.youriptv.app.BuildConfig
 
 /** All user settings. Every option is available to every user; there are no gated features. */
-class Settings(context: Context) {
+class Settings(context: Context, adminStore: AdminStore = SQLiteAdminStore(context)) {
     private val sp = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    // Capture the old authority/provenance before startup writes; validate only when Admin is used.
+    private val adminMigrationSnapshot = sp.all.toMap()
 
     init {
         // Capture provenance before any initialization writes. Customer builds always persisted
         // settings on startup. Admin provenance remains independent of the ordinary Settings default.
         synchronized(SettingsLockPolicy) {
-            if (!BuildConfig.IS_CUSTOMER_DISTRIBUTION && !sp.getBoolean(SettingsLockPolicy.PLAY_INITIALIZED_KEY, false)) {
-                val existingInstallation = sp.all.isNotEmpty()
+            if (!sp.getBoolean(SettingsLockPolicy.PLAY_INITIALIZED_KEY, false)) {
+                val prior = sp.all
+                val legacyEligible = prior.isNotEmpty() &&
+                    prior[SettingsLockPolicy.PLAY_INITIALIZED_KEY] != true &&
+                    prior[SettingsLockPolicy.ADMIN_INITIALIZED_KEY] != true
                 val saved = if (sp.contains(SettingsLockPolicy.LOCAL_KEY)) sp.getBoolean(SettingsLockPolicy.LOCAL_KEY, true) else null
                 check(sp.edit()
                     .putBoolean(SettingsLockPolicy.LOCAL_KEY, initialSettingsLock(saved))
-                    .putString(PinVault.LEGACY_ADMIN_KEY, existingInstallation.toString())
+                    .apply {
+                        // A newer delivery may already have recorded a deliberate legacy denial.
+                        if (!prior.containsKey(PinVault.LEGACY_ADMIN_KEY))
+                            putString(PinVault.LEGACY_ADMIN_KEY, legacyEligible.toString())
+                    }
                     .putBoolean(SettingsLockPolicy.PLAY_INITIALIZED_KEY, true)
                     .commit()) { "Could not persist local security policy" }
             }
@@ -291,7 +300,7 @@ class Settings(context: Context) {
             for ((k, v) in values) if (v == null) e.remove(k) else e.putString(k, v)
             e.commit()
         }
-    })
+    }, adminStore = adminStore, adminInitialState = { AdminMigration.initialState(adminMigrationSnapshot) })
 
     fun hasPin() = pins.has(PinKind.PARENTAL)
 

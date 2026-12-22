@@ -37,6 +37,7 @@ class SettingsDefaultsInstrumentation : Instrumentation() {
             names.add(name)
             return object : ContextWrapper(targetContext) {
                 override fun getApplicationContext(): Context = this
+                override fun getDatabasePath(ignored: String): java.io.File = targetContext.getDatabasePath(name + "_local-admin.db")
                 override fun getSharedPreferences(ignored: String, mode: Int): SharedPreferences =
                     targetContext.getSharedPreferences(name, mode)
             }
@@ -215,6 +216,7 @@ class SettingsDefaultsInstrumentation : Instrumentation() {
             names.forEach { name ->
                 check(name.startsWith(prefix))
                 targetContext.deleteSharedPreferences(name)
+                targetContext.deleteDatabase(name + "_local-admin.db")
             }
         }
         finish(if (failures == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle().apply {

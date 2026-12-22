@@ -11,7 +11,7 @@ import androidx.core.view.doOnNextLayout
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.youriptv.app.BuildConfig
+import com.youriptv.app.data.AdminStorageException
 import com.youriptv.app.distribution.DistributionHooks
 import com.youriptv.app.data.BackupData
 import com.youriptv.app.data.BackupException
@@ -32,7 +32,7 @@ internal enum class SettingsCategory(val title: String, val description: String)
     PLAYBACK("Playback", "Buffer, video, audio, stream format, and user agent"),
     APPEARANCE("Appearance", "Channel numbers and clock format"),
     REMOTE("Remote Controls", "Channel up/down direction"),
-    SETTINGS_LOCK("Settings Lock", if (BuildConfig.IS_CUSTOMER_DISTRIBUTION) "Master-controlled Settings protection and optional custom PIN" else "Admin-controlled Settings protection and optional custom PIN"),
+    SETTINGS_LOCK("Settings Lock", "Admin-controlled Settings protection and optional custom PIN"),
     BACKUP("Backup & Restore", "Save playlists, favorites, and settings to a local file, or restore them"),
     UPDATES("App Updates", DistributionHooks.updatesDescription),
 }
@@ -123,7 +123,7 @@ class SettingsActivity : ListActivity() {
         "Unlocked for this visit only with the Settings PIN. Parental Controls under Settings uses its own parental PIN."
     else "Settings lock is off. The ${settingsAuthority()} PIN is required to change the lock or custom PINs. Parental protection is independent."
 
-    private fun settingsAuthority() = if (BuildConfig.IS_CUSTOMER_DISTRIBUTION) "Settings master" else "Admin"
+    private fun settingsAuthority() = "Admin"
 
     private fun authorizedToken(): Long? = if (isFinishing || isDestroyed || !flow.isCurrentPolicy(visitPolicy) ||
         (!pickingFile && !flow.isAuthorized(this))) null else visit.authorizedToken()
@@ -504,7 +504,11 @@ class SettingsActivity : ListActivity() {
         val token = authorizedToken() ?: return
         val locked = s.isSettingsLocked()
         val toggle = if (locked) "Turn off Settings lock" else "Turn on Settings lock"
-        val options = listOf(toggle) + (if (s.pins.has(PinKind.SETTINGS)) listOf("Change custom Settings PIN", "Remove custom Settings PIN") else listOf("Add custom Settings PIN")) + (if (!BuildConfig.IS_CUSTOMER_DISTRIBUTION && s.pins.hasAdmin()) listOf("Change Admin PIN") else emptyList())
+        val hasAdmin = try { s.pins.hasAdmin() } catch (_: AdminStorageException) {
+            Dialogs.adminStorageUnavailable(this)
+            return
+        }
+        val options = listOf(toggle) + (if (s.pins.has(PinKind.SETTINGS)) listOf("Change custom Settings PIN", "Remove custom Settings PIN") else listOf("Add custom Settings PIN")) + (if (hasAdmin) listOf("Change Admin PIN") else emptyList())
         Dialogs.choose(this, "Settings protection", options) { i ->
             if (!hasAuthorization(token)) return@choose
             val reason = if (i == 0) if (locked) "turn Settings lock off" else "turn Settings lock on"

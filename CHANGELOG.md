@@ -7,6 +7,7 @@
 - Use U.S. English for app-owned wording, including program and favorites; provider-supplied titles and guide text remain as delivered.
 - Add About > YourIPTV Support with an explicit Open action, external download link and manual installation/setup/session instructions. Screen sharing, optional remote control and stopping support remain user controlled.
 - Retain the earlier playlist authentication/retry, current-time guide, catch-up and held-Back/full-screen return corrections. Settings Lock remains off by default unless an existing saved choice or protection requires it.
+- Use a per-install Admin PIN for protection changes in both deliveries. Preserve existing local PINs and saved lock choices; Admin storage failures stop setup or replacement without authorizing the protected action.
 - Prepare Play and customer releases independently at matching version 1.1.4/code57. Play uses Google Play updates; the customer APK keeps its updater. No automatic repository synchronization is introduced.
 - This source candidate is not yet published. Previous artifacts and Play testers, groups, tracks and opt-in links remain unchanged. See [1.1.4 validation](docs/RELEASE_VALIDATION_1_1_4.md) for current checks and limits; historical test totals do not certify this candidate.
 

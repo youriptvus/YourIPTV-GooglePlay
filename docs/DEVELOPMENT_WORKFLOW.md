@@ -1,62 +1,48 @@
-# Development and source synchronization
+# Independent development and manual releases
 
-YourIPTV-GooglePlay/main is the permanent master. YourIPTV/main is a synchronized customer export, not a second development branch. Both distributions share app/src/main and com.youriptv.app. Distribution hooks preserve customer updater/preset/master policy and Play delivery/Admin policy.
+Effective December 21, 2026, YourIPTV-GooglePlay and YourIPTV are independent source repositories. Neither is a master/export of the other. Preserve each history and owner work, implement approved changes independently, and build each distribution from its own approved committed source. Both retain the runtime package com.youriptv.app; delivery and updater policies remain distribution-specific.
 
-## Owner's normal workflow
+## Owner's current workflow and authorization
 
-1. Develop and validate changes in the master checkout. Preserve existing owner changes and history.
-2. Review the local diff and commit on main. The owner alone pushes master main to GitHub.
-3. The approved main push runs .github/workflows/sync-youriptv.yml. It audits the pinned Git revision, tests both source selections and exports only .sync/export-policy.json application paths.
-4. The customer README and default distribution are selected explicitly. .github workflows, repository configuration, unrelated history and unmanaged files are preserved.
-5. .youriptv-sync.json records managed file hashes/modes. Subsequent additions, modifications and deletions affect only managed source. Independent customer changes stop sync for review; no force push, blanket mirror or empty synchronization commit is used.
+1. Work only in the checkout/branch authorized for the task. Review its local diff and preserve unrelated changes. Do not copy a complete checkout over the other repository or revive synchronization.
+2. Validate affected behavior and retain the original passing evidence. Run new targeted checks for material changes and required current lint/device checks; do not restart completed suites merely for documentation or source publication. Never label skipped/unexecuted checks as passed.
+3. Commit reviewed source locally in each repository. Prepare independently signed artifacts and actual hash/size metadata only after all applicable release gates pass.
+4. Publish source and release files manually with the tools explicitly authorized for the current task. Local validation, source publication, artifact preparation and distribution publication remain separate operations.
 
-## Initial activation and authentication
+The current publication authorization permits GitHub Desktop mouse/keyboard only. GitHub browser, CLI and API access are prohibited; authentication bypasses are prohibited. The public Support repository is named YourIPTV-Remote-Support. Support must be GitHub-live first before player code/source changes, player pushes or promotion. Desktop can publish repository source, but that alone does not establish a GitHub release asset or a working APK download. Report missing hosted controls honestly rather than using another interface without authorization. Hosting and Play operations require their own explicit scope.
 
-The initial destination baseline is pinned in .sync/export-policy.json and preserved by local backup refs. A local candidate must pass validation before the owner activates the workflow. On the first successful hosted run, the workflow creates only sync/bootstrap-master in YourIPTV. Customer main stays unchanged. Review its comparison and open/merge a pull request into main. Later approved master pushes synchronize customer main automatically. If the bootstrap branch exists but is not merged, the workflow stops; it never replaces it.
+## Retired source synchronization
 
-Configure master Actions secrets before the owner pushes:
+The old .github/workflows/sync-youriptv.yml main-push writer must remain removed/retired. Never activate it, its destination-write credentials, scripts/ci_sync.py or scripts/sync_repository.py plan/apply to update the independent customer repository. Existing manifests, policy files, bootstrap branches and scripts are historical evidence, not standing authority to mirror source. Retain history; no force-push or destructive restoration is permitted.
 
-- Preferred: SYNC_APP_CLIENT_ID repository variable plus SYNC_APP_PRIVATE_KEY Actions secret. Install the GitHub App only on the destination YourIPTV repository, with Contents read/write and mandatory Metadata read. It needs no Workflows, Administration, Issues or release permission. The workflow mints a short-lived destination-only installation token and the official action revokes it after the job.
-- Alternative: SYNC_DESTINATION_TOKEN Actions secret containing a fine-grained PAT restricted to YourIPTV and Contents read/write. Leave SYNC_APP_CLIENT_ID unset when using this option.
-- SYNC_RESTRICTED_TERMS_B64 Actions secret: base64 of a UTF-8 JSON list supplied privately. The public scripts never embed the restricted vocabulary. Missing/empty/malformed configuration stops export.
+A deletion retires that workflow only on the branch containing it. A candidate-branch push does not remove a still-active copy on hosted main. Existing queued/running hosted jobs are not canceled by a later deletion. GitHub Desktop does not provide Actions administration/run cancellation; do not assume those states were checked or stopped. Preserve branch protections and required checks. The read-only verify.yml PR workflow is separate and can trigger full checks; do not open an unnecessary PR or request an unneeded rerun merely to publish documentation.
 
-Keep the default GITHUB_TOKEN contents permission read-only. Enable the pinned actions used by these workflows. Destination branch rules must allow the authorized App to perform ordinary fast-forward source-sync commits after bootstrap approval. Do not bypass branch rules; if main requires a PR for every update, retain that review requirement and adapt the workflow rather than force-pushing.
+## Local validation and release evidence
 
-Only the source-sync workflow may write the destination, on a hosted push to master main after validation. Pull requests and local helper invocations have no destination write authority. No workflow packages or publishes a release or changes Play Console. Actual hosted success can only be verified after the owner pushes the workflow. Check the Actions summary, target commit, ownership manifest and expected version in both repositories; do not infer success from a local dry run.
+Use JDK21, the repository's Gradle wrapper, the approved cached Android toolchain and the repository's own release configuration. Use existing source/privacy and restricted-term audits without invoking a cross-repository export writer. Audit the exact pinned source and final public payload. Guard reports supplement manual review; they do not prove absence of every unknown secret or text inside images.
 
-## Local validation and safe candidate
+Preserve previous full-suite XML/logs and record later targeted test runs separately. A set of passing targeted runs is not a fresh full suite on the final revision. Device reports must identify the tested APK and source inputs, actual observations, failed attempts and unverified AV/device coverage. A later functional change needs its own affected checks; earlier navigation proof cannot certify untested authorization changes.
 
-Use JDK21 and the Gradle wrapper:
+## Current authorized player candidate
 
-```text
-py -m unittest discover -s scripts/tests -p test_*.py
-./gradlew -Pdistribution=play testReleaseUnitTest lintRelease
-./gradlew -Pdistribution=customer testReleaseUnitTest lintRelease
-py scripts/sync_repository.py audit --revision HEAD --terms-file <external-private-json>
-py scripts/sync_repository.py plan --revision HEAD --destination <clean-local-candidate> --terms-file <external-private-json>
-py scripts/sync_repository.py apply --revision HEAD --destination <clean-local-candidate> --terms-file <external-private-json>
-```
+The next matched candidate is version 1.1.4/code57 in both independent repositories, subject to final checks. The owner confirmed highest Play upload code54 and last published customer code55. Existing 1.1.3/code56 and older artifacts are preserved; do not overwrite or rebuild them as the new release. The Play branch name release/1.1.3-production-candidate is historical and is not proof of its current product version. Confirm the actual committed version and source before publication.
 
-Use a separate local clone at the reviewed customer baseline for candidate preparation. Do not apply over owner work. The local helper never pushes. Commit the migration before inspecting a pinned revision. Guard reports include sanitized categories/paths only; pattern checks supplement manual review and do not prove absence of every possible secret or text within images.
+The owner requires per-install Admin PIN authority in both distributions. Do not finalize the customer release while its implementation or affected verification is pending. Update the security-policy description only when parity is actually implemented and verified. Preserve saved Settings Lock choices and parental controls during the correction.
 
-## Future explicitly authorized local releases
+## Independently signed release preparation
 
-### Current owner-authorized Play-only candidate
+Keep signing properties and keys outside both repositories. Select the existing independent inputs through YOURIPTV_UPLOAD_SIGNING_PROPERTIES and YOURIPTV_CUSTOMER_SIGNING_PROPERTIES. Supply the private restricted-term JSON, JDK21, Android SDK and bundletool as required. Never create/replace a key, use debug signing for release, or assume upload and Play app-signing identity are the same.
 
-The owner authorized `release/1.1.3-production-candidate` as a local exception to the normal main-branch development procedure. Version 1.1.3/code56 is a new candidate; the owner confirmed the highest Play upload as code54 on December 12, 2026. The separate customer checkout and existing published artifacts are preserved. No source synchronization or remote publication runs during this preparation.
+Use the maintained release planning/audit/identity/verification tools with an independent build from each repository. The Play scripts/prepare_release.py supports explicit --distribution play plan/prepare/verify with its normal authorization, source/privacy, confirmed-history, artifact and signature checks. Its default paired/shared-source build is not authority to build the independent customer checkout from Play source. Preserve the equivalent gates when composing the reviewed independent customer procedure; generate its updater metadata from the actual final signed customer APK with its maintained scripts/make_update_json.py contract. Do not intercept or disable checks.
 
-For this scope, use explicit `--distribution play` with `scripts/prepare_release.py plan`, `prepare` and `verify`. This selection requires the Play upload signing configuration and the normal source/privacy, confirmed-history, version, artifact and signature gates. It builds only the Play AAB and a private verification APK, with `GooglePlay/release.json`; it does not build a customer release or create customer updater metadata. The default remains `both` for separately authorized paired releases.
+Record a proposed unused versionCode above the confirmed Play maximum, actual source commits, release notes, exact customer APK alias/URL and owner-confirmed previous published customer code. A plan does not modify versions, invent URLs or establish a signed artifact. Final checks include compiled package/version/permissions, official signatures, APK/AAB payload audit, checksum/size metadata and upgrade compatibility. A debug diagnostic package is never a release substitute.
 
-Finish the combined host checks and the authorized device acceptance before final preparation. On December 19 the owner explicitly skipped Android TV testing for this candidate; record that coverage as skipped, never passed. Phone findings and remaining limitations must accompany the local candidate. Commit reviewed source locally before running the release tool. Supply `--version 1.1.3 --version-code 56 --highest-play-code 54 --play-history-confirmed`, release notes, the external restricted-term file and the existing external upload signing configuration. Release Gradle commands use offline dependency resolution and require the cached wrapper/toolchain. Keep signing values private. Verify with the same explicit `--distribution play` selection; do not treat a debug test APK as a signed release. Production access, upload, review and publication remain owner-managed.
+Preserve the existing folder contracts and immutable releases. The current independent Play output is D:\APK\Releases\YourIPTV\<version>\GooglePlay with the versioned AAB and release.json; the independent customer output retains its existing GitHub Releases folder, YourIPTV.apk alias, release.json, update.json and checksums. Do not overwrite older folders or silently relocate the customer contract into a shared-source pair.
 
-Version 1.1.1/code52 and its existing closed test are protected during this migration. Do not rebuild or republish it, bump the version for infrastructure, modify testers/links/tracks, or upload another AAB.
+The customer updater retains the canonical manually published YourIPTV.apk asset or approved versioned website APK. A local versioned filename is not a download URL. Attach the identical signed bytes under the expected alias with matching update.json. previousVersionCode controls optional/required prompts, not a minimum installed version or a sequential-upgrade requirement. Metadata cannot repair an unreachable old updater endpoint by itself.
 
-For a future version the owner explicitly requests, update version.properties once, synchronize CHANGELOG.md/docs/RELEASE_NOTES.md and confirm an unused versionCode above the highest Play upload. Signing properties and keys must be outside both repositories. Supply the independent environment variables YOURIPTV_UPLOAD_SIGNING_PROPERTIES and YOURIPTV_CUSTOMER_SIGNING_PROPERTIES, the private restricted-term JSON, JDK21, Android SDK and bundletool.
+## Manual publication and protected Play testing
 
-scripts/prepare_release.py provides plan (no build), prepare (requires --authorize-release), and verify (no build). See --help for required version/code, confirmed Play history, previous published customer code, release-notes file, exact customer APK URL and tool paths. A plan never changes the version or invents a URL. Prepare runs unit/lint checks, signed Play bundle/companion APK and signed customer APK sequentially, verifies compiled identity/permissions/signatures, generates actual hash/size metadata and activates an absent immutable version directory only after both pass. Failures do not activate or replace an existing release.
+Confirm the correct repository/path/branch in GitHub Desktop before each approved source publication. Do not assume the hosted default branch or workflow state from a cached origin/HEAD. Do not retag an old source commit or replace an existing release asset. If Desktop cannot perform a release-asset or hosted workflow action, report it as pending; no forbidden-interface workaround is authorized.
 
-Future output root: Releases/YourIPTV/<version>/ outside source; on the owner's workstation it is D:\APK\Releases\YourIPTV. GooglePlay contains YourIPTV-GooglePlay-<version>.aab and release.json; GitHub contains YourIPTV-GitHub-<version>.apk, release.json and legacy update.json. Private verification metadata stays with the local pair. No new release folder is created merely to establish this system.
-
-The customer updater still requires the canonical manually published YourIPTV.apk GitHub asset or the approved versioned website APK. The versioned local filename is not its download address. release.json records the public alias; manually attach the identical APK bytes under that alias with update.json. previousVersionCode controls optional/required prompts, never a minimum installed version or sequential upgrade requirement. An obsolete updater with no reachable known address or installation support cannot be repaired by metadata alone.
-
-Build, synchronize source and publish remain separate operations. The owner manually publishes customer files and separately decides when to submit a future AAB. No GitHub Actions artifact is assumed to appear on the local drive.
+Play upload/submission is separate from GitHub source publication. Preserve the existing closed-testing track, all testers/groups, opt-in links, signing and protection settings. A new verified release must not reset testing. Source changes, uploads and review submission do not establish Google approval or a live production release.

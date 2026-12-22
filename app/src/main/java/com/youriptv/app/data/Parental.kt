@@ -1,6 +1,5 @@
 package com.youriptv.app.data
 
-import com.youriptv.app.BuildConfig
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -27,13 +26,14 @@ sealed class PinCheck {
 /**
  * Stores the parental PIN and optional custom Settings PIN as salted SHA-256 hashes.
  * Those stored PINs must differ. Admin authentication uses a separate per-installation
- * salted PIN on Play. Customer delivery retains its existing master verifier; Play
- * accepts that verifier only for proven customer-app upgrades.
+ * salted PIN. A legacy verifier is accepted only for a proven existing installation
+ * and is retired when a local Admin PIN is committed.
  * After [MAX_ATTEMPTS] wrong entries a PIN is refused for an increasing time; the counter is persisted so restarting the app does not reset it.
  */
 class PinVault(
     private val store: StringStore,
-    private val customerDistribution: Boolean = BuildConfig.IS_CUSTOMER_DISTRIBUTION,
+    private val adminStore: AdminStore = UnconfiguredAdminStore,
+    private val adminInitialState: () -> AdminState = { AdminState() },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -80,36 +80,48 @@ class PinVault(
         return checkCandidate(kind) { matches(kind, pin) }
     }
 
-    fun hasAdmin() = store.get("admin_pin_hash") != null
+    private fun adminState(): AdminState = try {
+        adminStore.read() ?: adminStore.initialize(adminInitialState())
+    } catch (error: RuntimeException) {
+        if (error is AdminStorageException) throw error
+        throw AdminStorageException(error)
+    }
 
-    fun legacyAdminAllowed() = customerDistribution || (!hasAdmin() && store.get(LEGACY_ADMIN_KEY) == "true")
+    fun hasAdmin() = adminState().credential != null
 
-    fun needsAdminSetup() = !customerDistribution && !hasAdmin() && !legacyAdminAllowed()
+    fun legacyAdminAllowed() = adminState().legacyAllowed
+
+    fun needsAdminSetup() = adminState().let { it.credential == null && !it.legacyAllowed }
 
     fun validateAdmin(pin: String): String? =
         if (pin.matches(Regex("\\d{6,8}"))) null else "The Admin PIN must be 6 to 8 digits"
 
     /** Trusted UI only, after Admin authentication or deliberate first-install setup. */
-    internal fun setAdmin(pin: String) {
+    internal fun setAdmin(pin: String): Boolean {
         validateAdmin(pin)?.let { throw IllegalArgumentException(it) }
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.toHex()
-        store.put(mapOf("admin_pin_salt" to salt, "admin_pin_hash" to hash(pin, salt), LEGACY_ADMIN_KEY to null))
+        return try {
+            adminState()
+            adminStore.replace(AdminCredential(salt, hash(pin, salt)))
+        } catch (_: RuntimeException) {
+            false
+        }
     }
 
     /** A custom Settings PIN grants ordinary protected Settings access, never Admin authority. */
     fun checkSettingsAccess(pin: String): PinCheck =
-        checkCandidate(PinKind.SETTINGS) { matchesAdmin(pin) || matches(PinKind.SETTINGS, pin) }
+        checkCandidate(PinKind.SETTINGS) { matches(PinKind.SETTINGS, pin) || matchesAdmin(pin) }
 
     /** Admin actions share the existing persisted Settings failure/lockout counter. */
     fun checkSettingsMaster(pin: String): PinCheck =
         checkCandidate(PinKind.SETTINGS) { matchesAdmin(pin) }
 
     private fun matchesAdmin(pin: String): Boolean {
-        if (!customerDistribution && hasAdmin()) return MessageDigest.isEqual(
-            hash(pin, store.get("admin_pin_salt").orEmpty()).toByteArray(),
-            store.get("admin_pin_hash").orEmpty().toByteArray(),
-        )
-        return legacyAdminAllowed() && MessageDigest.isEqual(
+        val state = adminState()
+        state.credential?.let { credential ->
+            return MessageDigest.isEqual(hash(pin, credential.salt).toByteArray(), credential.hash.toByteArray())
+        }
+        return state.legacyAllowed && MessageDigest.isEqual(
             MessageDigest.getInstance("SHA-256").digest(pin.toByteArray()).toHex().toByteArray(),
             LEGACY_ADMIN_DIGEST.toByteArray(),
         )
@@ -118,10 +130,19 @@ class PinVault(
     /** Both Settings policy checks share the same persisted counter, including when no custom PIN exists. */
     private fun checkCandidate(kind: PinKind, accepts: () -> Boolean): PinCheck {
         lockoutRemaining(kind).let { if (it > 0) return PinCheck.LockedOut(it) }
-        if (accepts()) {
+        val accepted = try { accepts() } catch (error: AdminStorageException) {
+            // A rejected Settings attempt still consumes its shared lockout budget during an Admin I/O failure.
+            failedAttempt(kind)
+            throw error
+        }
+        if (accepted) {
             store.put(mapOf(failKey(kind) to null, untilKey(kind) to null))
             return PinCheck.Ok
         }
+        return failedAttempt(kind)
+    }
+
+    private fun failedAttempt(kind: PinKind): PinCheck {
         val fails = failures(kind) + 1
         val values = HashMap<String, String?>()
         values[failKey(kind)] = fails.toString()

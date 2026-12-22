@@ -1,13 +1,14 @@
 package com.youriptv.app
 
 import com.youriptv.app.data.PinCheck
+import com.youriptv.app.data.AdminMigration
 import com.youriptv.app.data.PinVault
 import com.youriptv.app.data.StringStore
 import com.youriptv.app.distribution.DistributionHooks
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Exercise the selected compiled delivery boundary, including the two independent Settings policies. */
+/** Exercise delivery hooks without splitting device-local Admin authority by distribution. */
 class DistributionBoundaryTest {
     private class Store : StringStore {
         val values = mutableMapOf<String, String>()
@@ -30,32 +31,34 @@ class DistributionBoundaryTest {
     }
 
     @Test fun freshDefaultVaultUsesTheSelectedDistributionWithoutChangingOrdinaryPinStorage() {
-        val vault = PinVault(Store())
-        assertEquals(!BuildConfig.IS_CUSTOMER_DISTRIBUTION, vault.needsAdminSetup())
-        assertEquals(BuildConfig.IS_CUSTOMER_DISTRIBUTION, vault.legacyAdminAllowed())
+        val vault = PinVault(Store(), MemoryAdminStore())
+        assertTrue(vault.needsAdminSetup())
+        assertFalse(vault.legacyAdminAllowed())
         assertFalse(vault.hasAdmin())
     }
 
-    @Test fun customerMasterPolicyDoesNotAdoptAnUnrelatedPlayAdminCredential() {
+    @Test fun localAdminAuthoritySurvivesReconstructionWithoutDistributionDefaults() {
         val store = Store()
-        val play = PinVault(store, customerDistribution = false)
-        play.setAdmin("846275")
+        val authority = MemoryAdminStore()
+        val play = PinVault(store, authority)
+        assertTrue(play.setAdmin("846275"))
         assertEquals(PinCheck.Ok, play.checkSettingsMaster("846275"))
-        val customer = PinVault(store, customerDistribution = true)
+        val customer = PinVault(store, authority)
         assertFalse(customer.needsAdminSetup())
-        assertTrue(customer.legacyAdminAllowed())
-        assertTrue(customer.checkSettingsMaster("846275") is PinCheck.Wrong)
+        assertFalse(customer.legacyAdminAllowed())
+        assertEquals(PinCheck.Ok, customer.checkSettingsMaster("846275"))
         assertEquals(PinCheck.Ok, play.checkSettingsMaster("846275"))
     }
 
-    @Test fun freshPlayDoesNotInheritCustomerMasterAuthorityWithoutUpgradeProvenance() {
+    @Test fun onlyProvenUpgradeStateMakesLegacyMigrationAvailable() {
         val store = Store()
-        val play = PinVault(store, customerDistribution = false)
-        val customer = PinVault(store, customerDistribution = true)
+        val play = PinVault(store, MemoryAdminStore())
         assertFalse(play.legacyAdminAllowed())
         assertTrue(play.needsAdminSetup())
-        assertTrue(customer.legacyAdminAllowed())
-        assertFalse(customer.needsAdminSetup())
         assertTrue(store.values.isEmpty())
+        store.put(mapOf(PinVault.LEGACY_ADMIN_KEY to "true"))
+        val upgrade = PinVault(store, MemoryAdminStore(), { AdminMigration.initialState(store.values) })
+        assertTrue(upgrade.legacyAdminAllowed())
+        assertFalse(upgrade.needsAdminSetup())
     }
 }

@@ -6,6 +6,7 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.youriptv.app.YourIptvApp
+import com.youriptv.app.data.AdminStorageException
 import com.youriptv.app.data.PinCheck
 import com.youriptv.app.data.PinKind
 import java.text.SimpleDateFormat
@@ -104,14 +105,26 @@ object Dialogs {
         val vault = YourIptvApp.instance.settings.pins
         val wait = vault.lockoutRemaining(PinKind.SETTINGS)
         if (wait > 0) { toast(a, lockoutText(PinKind.SETTINGS, wait)); onCancel?.invoke(); return }
-        if (vault.needsAdminSetup()) {
-            createAdminPin(a, onCancel, canUse, onOk)
+        val title = try {
+            if (vault.needsAdminSetup()) {
+                createAdminPin(a, onCancel, canUse, onOk)
+                return
+            }
+            if (vault.legacyAdminAllowed()) "Enter existing Settings master PIN — $reason" else "Enter Admin PIN — $reason"
+        } catch (_: AdminStorageException) {
+            adminStorageUnavailable(a, onCancel)
             return
         }
-        val title = if (vault.legacyAdminAllowed()) "Enter existing Settings master PIN — $reason" else "Enter Admin PIN — $reason"
         requireCode(a, PinKind.SETTINGS, title, onCancel, masterOnly = true, canUse = canUse, onOk = {
-            if (!com.youriptv.app.BuildConfig.IS_CUSTOMER_DISTRIBUTION && !vault.hasAdmin()) createAdminPin(a, onCancel, canUse, onOk) else onOk()
+            try {
+                if (!vault.hasAdmin()) createAdminPin(a, onCancel, canUse, onOk) else onOk()
+            } catch (_: AdminStorageException) { adminStorageUnavailable(a, onCancel) }
         })
+    }
+
+    internal fun adminStorageUnavailable(a: Activity, onCancel: (() -> Unit)? = null) {
+        toast(a, "Local Admin storage is unavailable. Nothing was changed. Try again.")
+        onCancel?.invoke()
     }
 
     /** Setup never enables Settings Lock. No credential or authority is restored from saved state. */
@@ -126,9 +139,14 @@ object Dialogs {
             input(a, "Repeat the new Admin PIN", "", numeric = true, password = true, onCancel = onCancel) repeat@{ again ->
                 if (!current()) { onCancel?.invoke(); return@repeat }
                 if (again != pin) { toast(a, "PINs do not match. Nothing was changed."); onCancel?.invoke(); return@repeat }
-                vault.setAdmin(pin)
-                toast(a, "Local Admin PIN saved. Keep it private.")
-                onSaved()
+                AdminEnrollment.finish(
+                    save = { vault.setAdmin(pin) },
+                    onFailure = { adminStorageUnavailable(a, onCancel) },
+                    onSaved = {
+                        toast(a, "Local Admin PIN saved. Keep it private.")
+                        onSaved()
+                    },
+                )
             }
         }
     }
@@ -146,10 +164,15 @@ object Dialogs {
             if (a.isFinishing || a.isDestroyed || !canUse() ||
                 (policy != null && !YourIptvApp.instance.settingsFlow.isCurrentPolicy(policy))) { onCancel?.invoke(); return@input }
             if (pin.isEmpty()) { toast(a, "No PIN entered"); onCancel?.invoke(); return@input }
-            val result = when {
-                kind != PinKind.SETTINGS -> vault.check(kind, pin)
-                masterOnly -> vault.checkSettingsMaster(pin)
-                else -> vault.checkSettingsAccess(pin)
+            val result = try {
+                when {
+                    kind != PinKind.SETTINGS -> vault.check(kind, pin)
+                    masterOnly -> vault.checkSettingsMaster(pin)
+                    else -> vault.checkSettingsAccess(pin)
+                }
+            } catch (_: AdminStorageException) {
+                adminStorageUnavailable(a, onCancel)
+                return@input
             }
             when (val r = result) {
                 PinCheck.Ok -> onOk()
