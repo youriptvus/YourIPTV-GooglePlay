@@ -30,13 +30,15 @@ data class LiveListingReturn(
 
 /** Readiness for deferred TV category focus, with later navigation taking priority. */
 internal class LiveCategoryFocus(val categoryKey: String, private val input: Long, private val navigation: Long) {
-    enum class Step { WAIT, FOCUS, COMPLETE, CANCEL }
+    enum class Step { WAIT, FOCUS, FOCUS_FROM_TOUCH, COMPLETE, CANCEL }
 
     fun step(visibleKeys: List<String>, currentInput: Long, currentNavigation: Long,
-             windowReady: Boolean, layoutReady: Boolean, boundKey: String?, hasFocus: Boolean): Step = when {
+             windowReady: Boolean, layoutReady: Boolean, boundKey: String?, hasFocus: Boolean,
+             touchMode: Boolean = false): Step = when {
         currentInput != input || currentNavigation != navigation || categoryKey !in visibleKeys -> Step.CANCEL
         !windowReady || !layoutReady || boundKey != categoryKey -> Step.WAIT
         hasFocus -> Step.COMPLETE
+        touchMode -> Step.FOCUS_FROM_TOUCH
         else -> Step.FOCUS
     }
 }

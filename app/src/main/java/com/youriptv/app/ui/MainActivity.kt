@@ -822,14 +822,18 @@ class MainActivity : RemoteActivity() {
             val row = holder?.itemView
             val boundKey = if (entry != null && holder != null && holder.bindingAdapterPosition == position &&
                 holder.name.text.toString() == entry.info.name) policy.categoryKey else null
-            when (policy.step(keys, userInputGeneration, groupSelectionGeneration,
+            val step = policy.step(keys, userInputGeneration, groupSelectionGeneration,
                 groupsView.isAttachedToWindow && groupsView.hasWindowFocus(),
                 !groupsView.isLayoutRequested && row != null && row.isLaidOut && row.isShown,
-                boundKey, row?.hasFocus() == true)) {
+                boundKey, row?.hasFocus() == true, touchMode = row?.isInTouchMode == true)
+            when (step) {
                 LiveCategoryFocus.Step.CANCEL, LiveCategoryFocus.Step.COMPLETE -> cancel()
-                LiveCategoryFocus.Step.FOCUS -> {
+                LiveCategoryFocus.Step.FOCUS, LiveCategoryFocus.Step.FOCUS_FROM_TOUCH -> {
                     // Read source provenance only when a bound row is ready, not on every waiting frame.
                     if (app.repo.playlist(sourceId)?.let(app.repo::sourceIdentity) != sourceIdentity) cancel()
+                    // A touch-selected section can leave TV rows unfocusable until touch mode ends.
+                    // End it on this owned target, before the first remote key chooses the default row.
+                    else if (step == LiveCategoryFocus.Step.FOCUS_FROM_TOUCH) row?.requestFocusFromTouch()
                     else row?.requestFocus()
                 }
                 LiveCategoryFocus.Step.WAIT -> Unit

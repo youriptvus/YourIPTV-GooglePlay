@@ -107,4 +107,30 @@ class LiveListingReturnTest {
         assertEquals(LiveCategoryFocus.Step.CANCEL,
             focus.step(listOf("special:favorites", "group:Sports"), 12, 4, false, false, null, false))
     }
+
+    @Test fun touchModeReturnFocusesItsOwnedCategoryBeforeRemoteDefaultFocus() {
+        val focus = LiveCategoryFocus("group:News", input = 12, navigation = 4)
+        val categories = listOf("special:favorites", "special:all", "group:News")
+        // Android's first remote key may focus Favorites before Activity dispatch if touch mode remains.
+        // Leave touch mode only on the correctly rebound return target, before that key is needed.
+        assertEquals(LiveCategoryFocus.Step.WAIT,
+            focus.step(categories, 12, 4, true, true, "special:favorites", false, touchMode = true))
+        assertEquals(LiveCategoryFocus.Step.FOCUS_FROM_TOUCH,
+            focus.step(categories, 12, 4, true, true, "group:News", false, touchMode = true))
+        assertEquals(LiveCategoryFocus.Step.COMPLETE,
+            focus.step(categories, 12, 4, true, true, "group:News", true, touchMode = false))
+    }
+
+    @Test fun touchModeRecoveryStillWaitsForReadinessAndYieldsToNewNavigation() {
+        val focus = LiveCategoryFocus("group:News", input = 12, navigation = 4)
+        val categories = listOf("special:favorites", "group:News")
+        assertEquals(LiveCategoryFocus.Step.WAIT,
+            focus.step(categories, 12, 4, false, true, "group:News", false, touchMode = true))
+        assertEquals(LiveCategoryFocus.Step.WAIT,
+            focus.step(categories, 12, 4, true, false, "group:News", false, touchMode = true))
+        assertEquals(LiveCategoryFocus.Step.CANCEL,
+            focus.step(categories, 13, 4, true, true, "group:News", false, touchMode = true))
+        assertEquals(LiveCategoryFocus.Step.CANCEL,
+            focus.step(categories, 12, 5, true, true, "group:News", false, touchMode = true))
+    }
 }
