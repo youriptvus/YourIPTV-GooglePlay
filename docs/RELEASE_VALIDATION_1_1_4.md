@@ -27,13 +27,18 @@ Completed full suites are preserved rather than repeated. Navigation and Admin c
 | Final cross-update host checks | 17 tests in 2 classes; no failures, errors or skipped tests; includes 7 real Settings startup/reconstruction regressions |
 | Changed customer-flavor Admin cases in this Play checkout | 3 tests; no failures, errors or skipped tests; selected-source coverage, not independent customer APK validation |
 | Latest Play release lint after the Admin cross-update correction | No errors;303 warnings |
-| Native Admin persistence checks | 10 isolated cases registered; final test-APK build and actual device execution remain pending |
-| New changed-behavior TV checks | Previous-channel toggling, cold restart recall, recall after a movie, category/focus/preview restoration and optional Support entry verified in an isolated installation; production APK/profile preservation verified |
-| Final signed artifacts and metadata | Separate release gate; the artifact-specific verification reports and metadata accompany the immutable release files |
+| Native Admin persistence checks | 10 actual isolated-device cases passed; zero failures and successful instrumentation completion |
+| Admin UI checks on the corrected isolated Play APK | 8 observed checks passed: ordinary Settings off, canceled enrollment, confirmed enrollment, persistence after restart, wrong-PIN denial, correct-PIN access, fresh Admin authorization for policy changes, and restoration of the lock-off choice |
+| Final Play Live recall smoke | Actual Live video and previous-channel identity swap verified after playback became established; production APK/profile preservation verified; no fatal exceptions in the retained test-app log buffer |
+| Preserved earlier navigation TV checks | Previous-channel toggling, cold restart recall, recall after a movie, category/focus/preview restoration and optional Support entry verified on the preceding isolated APK; original artifact/source scope retained |
+| Independent customer Admin host checks | 56 affected tests passed; lint has zero errors and317 warnings; final customer native/device verification remains pending |
+| Final signed artifacts and metadata | Pending; these isolated checks do not establish a signed production artifact or publication |
 
 The original full-suite XML, lint results and successful invocation records are retained privately. The six listing-return checks, four subsequent category-focus checks and two new touch-mode focus checks are twelve distinct checks across three separate runs per distribution; a fresh twelve-test rerun is not claimed. Targeted checks do not replace the original evidence or certify unexecuted scenarios.
 
-The final 17-case Admin run repeats 10 persistence cases after the cross-update correction and adds 7 actual Settings startup/reconstruction cases. These overlapping runs are not separate complete suites. The navigation TV observations above precede the Admin persistence update; final Admin device verification remains pending. The three customer-flavor cases validate this checkout's source selection only.
+The final 17-case Admin run repeats 10 persistence cases after the cross-update correction and adds 7 actual Settings startup/reconstruction cases. These overlapping runs are not separate complete suites. The broader navigation TV observations precede the Admin persistence update; the new native, Admin UI and established-playback recall observations identify the corrected Play APK separately. The three customer-flavor cases validate this checkout's source selection only.
+
+The first short recall observation occurred during cold-start buffering and did not establish a channel change. It is retained without a passing claim. A later input after actual video playback was inspected swapped the current and previous channel identities and played actual video. This does not establish response timing during startup or provider/background-import delays. Guarded UI helper attempts that selected an unavailable label or had no navigation focus stopped safely; they are not counted as passing application checks.
 
 ## Limits
 
