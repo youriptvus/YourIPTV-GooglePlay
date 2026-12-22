@@ -13,6 +13,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -114,6 +115,8 @@ class MainActivity : RemoteActivity() {
     private val vodGroups = HashMap<Section, String>()
     private var liveListingReturn: LiveListingReturn? = null
     private var pendingLiveListingFocus: LiveListingReturn? = null
+    private var pendingCategoryFocus: CategoryFocusRequest? = null
+    private var unfocusedCategoryEntryKey: Int? = null
     private val liveListingPreview = LiveStreamMemory()
     private var previewReturnJob: Job? = null
     private var root: ViewGroup? = null
@@ -311,15 +314,37 @@ class MainActivity : RemoteActivity() {
     private var userInputGeneration = 0L
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) userInputGeneration++
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            pendingCategoryFocus?.cancel()
+            userInputGeneration++
+        }
         return super.dispatchTouchEvent(event)
     }
 
     // Entering the nav rail with LEFT lands on the active section, not the geometrically nearest item.
     override fun dispatchAppKeyEvent(event: KeyEvent): Boolean {
         if (!app.isTrustedBuild) return super.dispatchAppKeyEvent(event)
-        if (event.action == KeyEvent.ACTION_DOWN) userInputGeneration++
+        if (event.keyCode == unfocusedCategoryEntryKey) {
+            if (event.action == KeyEvent.ACTION_UP) unfocusedCategoryEntryKey = null
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            pendingCategoryFocus?.cancel()
+            userInputGeneration++
+        }
         val focused = currentFocus
+        if (tvLevels() && liveLevel == LiveLevel.CATEGORIES && event.action == KeyEvent.ACTION_DOWN &&
+            event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
+            val p = playlist
+            val restored = pendingLiveListingFocus?.takeIf { p != null &&
+                it.matches(p.id, app.repo.playlist(p.id)?.let(app.repo::sourceIdentity).orEmpty()) }
+            val category = restored?.unfocusedCategoryIndex(groupEntries.map(::groupKey), focused != null) ?: -1
+            if (category >= 0 && category == selectedGroup) {
+                unfocusedCategoryEntryKey = event.keyCode
+                openGroupGuide(category)
+                return true
+            }
+        }
         if (vodMode() && !portrait && focused != null && event.action == KeyEvent.ACTION_DOWN && vodLevelKey(event, focused)) return true
         if (section == Section.TV && focused != null && isInside(focused, itemsView) && liveGrid.handleKey(event)) {
             return true
@@ -727,6 +752,17 @@ class MainActivity : RemoteActivity() {
     }
 
     private fun focusGroupAt(pos: Int) {
+        if (tvLevels()) {
+            val entry = groupEntries.getOrNull(pos) ?: return
+            val p = playlist ?: return
+            pendingCategoryFocus?.cancel()
+            val policy = LiveCategoryFocus(groupKey(entry), userInputGeneration, groupSelectionGeneration)
+            CategoryFocusRequest(policy, p.id, app.repo.sourceIdentity(p)).also {
+                pendingCategoryFocus = it
+                it.start(pos)
+            }
+            return
+        }
         val lm = groupsView.layoutManager as LinearLayoutManager
         val v = lm.findViewByPosition(pos)
         if (v != null && v.isLaidOut && !groupsView.isLayoutRequested && v.requestFocus()) return
@@ -736,6 +772,84 @@ class MainActivity : RemoteActivity() {
         groupsView.requestLayout()
     }
 
+    /** RecyclerView rebinding and the category panel transition can outlive a single post/layout callback. */
+    private inner class CategoryFocusRequest(
+        private val policy: LiveCategoryFocus,
+        private val sourceId: Long,
+        private val sourceIdentity: String,
+    ) {
+        private var cancelled = false
+        private var observer: ViewTreeObserver? = null
+        private val initial = Runnable { tryFocus() }
+        private val timeout = Runnable { cancel() }
+        private val preDraw = ViewTreeObserver.OnPreDrawListener { tryFocus(); true }
+        private val windowFocus = ViewTreeObserver.OnWindowFocusChangeListener { focused -> if (focused) tryFocus() }
+        private val attachment = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) { observeWindow(); groupsView.post(initial) }
+            override fun onViewDetachedFromWindow(view: View) { cancel() }
+        }
+
+        fun start(position: Int) {
+            groupsView.addOnAttachStateChangeListener(attachment)
+            if (groupsView.isAttachedToWindow) observeWindow()
+            groupsView.scrollToPosition(position)
+            groupsView.requestLayout()
+            groupsView.post(initial)
+            groupsView.postDelayed(timeout, 5_000L)
+        }
+
+        private fun observeWindow() {
+            if (cancelled) return
+            val current = groupsView.viewTreeObserver
+            if (observer === current) return
+            observer = current
+            current.addOnPreDrawListener(preDraw)
+            current.addOnWindowFocusChangeListener(windowFocus)
+        }
+
+        private fun tryFocus() {
+            if (cancelled) return
+            if (pendingCategoryFocus !== this || !tvLevels() || liveLevel != LiveLevel.CATEGORIES ||
+                playlist?.id != sourceId ||
+                groupsView.adapter !== groupAdapter || isFinishing || isDestroyed) {
+                cancel()
+                return
+            }
+            val keys = groupEntries.map(::groupKey)
+            val position = keys.indexOf(policy.categoryKey)
+            val entry = groupEntries.getOrNull(position)
+            val holder = position.takeIf { it >= 0 }?.let { groupsView.findViewHolderForAdapterPosition(it) as? GroupAdapter.VH }
+            val row = holder?.itemView
+            val boundKey = if (entry != null && holder != null && holder.bindingAdapterPosition == position &&
+                holder.name.text.toString() == entry.info.name) policy.categoryKey else null
+            when (policy.step(keys, userInputGeneration, groupSelectionGeneration,
+                groupsView.isAttachedToWindow && groupsView.hasWindowFocus(),
+                !groupsView.isLayoutRequested && row != null && row.isLaidOut && row.isShown,
+                boundKey, row?.hasFocus() == true)) {
+                LiveCategoryFocus.Step.CANCEL, LiveCategoryFocus.Step.COMPLETE -> cancel()
+                LiveCategoryFocus.Step.FOCUS -> {
+                    // Read source provenance only when a bound row is ready, not on every waiting frame.
+                    if (app.repo.playlist(sourceId)?.let(app.repo::sourceIdentity) != sourceIdentity) cancel()
+                    else row?.requestFocus()
+                }
+                LiveCategoryFocus.Step.WAIT -> Unit
+            }
+        }
+
+        fun cancel() {
+            if (cancelled) return
+            cancelled = true
+            groupsView.removeCallbacks(initial)
+            groupsView.removeCallbacks(timeout)
+            groupsView.removeOnAttachStateChangeListener(attachment)
+            observer?.takeIf { it.isAlive }?.let {
+                it.removeOnPreDrawListener(preDraw)
+                it.removeOnWindowFocusChangeListener(windowFocus)
+            }
+            observer = null
+            if (pendingCategoryFocus === this) pendingCategoryFocus = null
+        }
+    }
     /** Moving through the categories re-filters the guide beside them after a short pause; it never tunes a channel. */
     private fun explicitGuideOwnsNavigation(): Boolean {
         val owner = explicitGuideInputGeneration ?: return false
@@ -945,6 +1059,8 @@ class MainActivity : RemoteActivity() {
     }
 
     override fun onPause() {
+        pendingCategoryFocus?.cancel()
+        unfocusedCategoryEntryKey = null
         if (app.isTrustedBuild) rememberLiveListing()
         previewReturnJob?.cancel()
         vodForeground = false
@@ -1076,6 +1192,8 @@ class MainActivity : RemoteActivity() {
             else if (pendingGuide == null && !returningFromPreviewPlayer) rememberLiveListing(capturePreview = false)
         }
         previewReturnJob?.cancel()
+        pendingCategoryFocus?.cancel()
+        unfocusedCategoryEntryKey = null
         pendingLiveListingFocus = null
         if (section == Section.TV && s != Section.TV) detachPreview()
         handler.removeCallbacks(loadFocusedGroup)

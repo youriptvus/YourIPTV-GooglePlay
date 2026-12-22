@@ -18,7 +18,8 @@ Completed full suites are preserved rather than repeated. The latest navigation 
 | Initial Play release unit suite | 557 tests in72 classes; no failures, errors or skipped tests |
 | Initial customer release unit suite | 587 tests in74 classes; no failures, errors or skipped tests |
 | Initial release lint | No errors;303 Play and316 customer warnings |
-| New Live TV listing-return tests and updated lint | In progress |
+| New Live TV listing-return tests | 6 tests; no failures, errors or skipped tests |
+| Updated release lint | No errors;303 warnings |
 | New changed-behavior device checks | Pending |
 | Final signed artifacts and metadata | Pending |
 

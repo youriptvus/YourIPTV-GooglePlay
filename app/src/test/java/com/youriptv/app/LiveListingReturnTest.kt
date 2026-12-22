@@ -4,6 +4,7 @@ import com.youriptv.app.data.ItemKind
 import com.youriptv.app.data.MediaItem
 import com.youriptv.app.data.Playlist
 import com.youriptv.app.data.SourceType
+import com.youriptv.app.ui.LiveCategoryFocus
 import com.youriptv.app.ui.LiveListingReturn
 import com.youriptv.app.ui.LiveStreamMemory
 import org.junit.Assert.*
@@ -66,5 +67,44 @@ class LiveListingReturnTest {
             assertNull(preview.resolve(newSource, item))
             assertNull(preview.key)
         }
+    }
+
+    @Test fun unfocusedReturnEntersTheRememberedCategoryInsteadOfFirstFavorites() {
+        val categories = listOf("special:favorites", "special:all", "group:News", "group:Sports")
+        assertEquals(2, saved.unfocusedCategoryIndex(categories, hasKeyboardFocus = false))
+        // Actual user focus owns navigation, even when it is a different category.
+        assertEquals(-1, saved.unfocusedCategoryIndex(categories, hasKeyboardFocus = true))
+        assertEquals(-1, saved.unfocusedCategoryIndex(listOf("special:favorites", "special:all"), false))
+    }
+
+    @Test fun deferredCategoryFocusWaitsForTheReboundTargetAndConfirmsActualFocus() {
+        val focus = LiveCategoryFocus("group:News", input = 12, navigation = 4)
+        val categories = listOf("special:favorites", "special:all", "group:News")
+        // The restored category list is committed, but an old/fallback row still owns the recycled holder.
+        assertEquals(LiveCategoryFocus.Step.WAIT,
+            focus.step(categories, 12, 4, true, true, "special:favorites", false))
+        assertEquals(LiveCategoryFocus.Step.WAIT,
+            focus.step(categories, 12, 4, false, true, "group:News", false))
+        assertEquals(LiveCategoryFocus.Step.WAIT,
+            focus.step(categories, 12, 4, true, false, "group:News", false))
+        assertEquals(LiveCategoryFocus.Step.FOCUS,
+            focus.step(categories, 12, 4, true, true, "group:News", false))
+        assertEquals(LiveCategoryFocus.Step.COMPLETE,
+            focus.step(categories, 12, 4, true, true, "group:News", true))
+    }
+
+    @Test fun lateCategoryFocusCannotOverrideNewInputOrSelection() {
+        val focus = LiveCategoryFocus("group:News", input = 12, navigation = 4)
+        val categories = listOf("special:favorites", "group:News")
+        assertEquals(LiveCategoryFocus.Step.CANCEL,
+            focus.step(categories, 13, 4, true, true, "group:News", false))
+        assertEquals(LiveCategoryFocus.Step.CANCEL,
+            focus.step(categories, 12, 5, true, true, "group:News", false))
+    }
+
+    @Test fun deferredCategoryFocusCancelsWhenTheTargetCategoryDisappears() {
+        val focus = LiveCategoryFocus("group:News", input = 12, navigation = 4)
+        assertEquals(LiveCategoryFocus.Step.CANCEL,
+            focus.step(listOf("special:favorites", "group:Sports"), 12, 4, false, false, null, false))
     }
 }
