@@ -1,12 +1,12 @@
 # EPG Settings
 
-Settings lock defaults to **On** for new installations and migration from earlier releases.
+Settings lock defaults to **Off** for new installations. Existing explicit choices and private protection are preserved.
 With it On, authenticate with the existing Settings PIN, then open **Unlock Settings → TV Guide
 / EPG → Open EPG Settings** with the TV remote or touch. Public Settings does not expose guide
 preferences in this mode.
 
-Only the master PIN can explicitly turn Settings lock **Off** or back **On**, or manage custom
-Settings PINs. An absent or removed custom PIN never means Off. When explicitly Off, Main has
+Local Admin authorization is required to turn Settings lock **Off** or back **On**, or manage custom
+Settings PINs. First enrollment creates a local Admin PIN after verifying existing private protection where present. An absent or removed custom PIN never means Off. When explicitly Off, Main has
 one **Settings** entry containing all categories; open **Settings → TV Guide / EPG → Open EPG
 Settings** without a Settings PIN. Parental checks remain independent in either mode.
 

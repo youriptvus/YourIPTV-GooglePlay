@@ -61,7 +61,8 @@ class SQLiteAdminStore(context: Context) : AdminStore {
                 salt != null && hash != null -> AdminCredential(salt, hash)
                 else -> throw SQLiteException("Incomplete local Admin authority record")
             }
-            AdminState(credential, legacy == 1)
+            // Keep the old column for database compatibility; its value grants no authority.
+            AdminState(credential)
         }
 
     private fun values(state: AdminState) = ContentValues().apply {
@@ -71,7 +72,7 @@ class SQLiteAdminStore(context: Context) : AdminStore {
         } else {
             put("salt", state.credential.salt); put("hash", state.credential.hash)
         }
-        put("legacy_allowed", if (state.legacyAllowed) 1 else 0)
+        put("legacy_allowed", 0)
     }
 
     private inline fun <T> transaction(db: SQLiteDatabase, action: () -> T): T {

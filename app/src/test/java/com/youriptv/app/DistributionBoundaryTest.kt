@@ -33,7 +33,6 @@ class DistributionBoundaryTest {
     @Test fun freshDefaultVaultUsesTheSelectedDistributionWithoutChangingOrdinaryPinStorage() {
         val vault = PinVault(Store(), MemoryAdminStore())
         assertTrue(vault.needsAdminSetup())
-        assertFalse(vault.legacyAdminAllowed())
         assertFalse(vault.hasAdmin())
     }
 
@@ -42,23 +41,21 @@ class DistributionBoundaryTest {
         val authority = MemoryAdminStore()
         val play = PinVault(store, authority)
         assertTrue(play.setAdmin("846275"))
-        assertEquals(PinCheck.Ok, play.checkSettingsMaster("846275"))
+        assertEquals(PinCheck.Ok, play.checkAdmin("846275"))
         val customer = PinVault(store, authority)
         assertFalse(customer.needsAdminSetup())
-        assertFalse(customer.legacyAdminAllowed())
-        assertEquals(PinCheck.Ok, customer.checkSettingsMaster("846275"))
-        assertEquals(PinCheck.Ok, play.checkSettingsMaster("846275"))
+        assertEquals(PinCheck.Ok, customer.checkAdmin("846275"))
+        assertEquals(PinCheck.Ok, play.checkAdmin("846275"))
     }
 
-    @Test fun onlyProvenUpgradeStateMakesLegacyMigrationAvailable() {
+    @Test fun historicPreferenceFlagsCannotCreateAdminAuthority() {
         val store = Store()
         val play = PinVault(store, MemoryAdminStore())
-        assertFalse(play.legacyAdminAllowed())
         assertTrue(play.needsAdminSetup())
         assertTrue(store.values.isEmpty())
-        store.put(mapOf(PinVault.LEGACY_ADMIN_KEY to "true"))
+        store.put(mapOf("play_legacy_admin_allowed" to "true"))
         val upgrade = PinVault(store, MemoryAdminStore(), { AdminMigration.initialState(store.values) })
-        assertTrue(upgrade.legacyAdminAllowed())
-        assertFalse(upgrade.needsAdminSetup())
+        assertTrue(upgrade.needsAdminSetup())
+        assertFalse(upgrade.hasAdmin())
     }
 }

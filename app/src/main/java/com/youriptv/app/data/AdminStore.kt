@@ -9,9 +9,7 @@ data class AdminCredential(val salt: String, val hash: String) {
     }
 }
 
-data class AdminState(val credential: AdminCredential? = null, val legacyAllowed: Boolean = false) {
-    init { require(credential == null || !legacyAllowed) { "Conflicting local Admin authority" } }
-}
+data class AdminState(val credential: AdminCredential? = null)
 
 /** Storage errors are unavailable authority, never an absent credential or first-install setup. */
 class AdminStorageException(cause: Throwable? = null) : IllegalStateException("Local Admin storage is unavailable", cause)

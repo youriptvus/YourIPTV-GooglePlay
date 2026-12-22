@@ -23,7 +23,6 @@ class CustomerSettingsPinPolicyTest {
         val vault = PinVault(Preferences(), MemoryAdminStore())
         assertTrue(vault.needsAdminSetup())
         assertFalse(vault.hasAdmin())
-        assertFalse(vault.legacyAdminAllowed())
     }
 
     @Test fun customSettingsPinNeverBecomesAdminAndSurvivesReconstruction() {
@@ -34,19 +33,18 @@ class CustomerSettingsPinPolicyTest {
         assertTrue(vault.setAdmin("826431"))
         val reopened = PinVault(prefs, authority)
         assertEquals(PinCheck.Ok, reopened.checkSettingsAccess("7162"))
-        assertTrue(reopened.checkSettingsMaster("7162") is PinCheck.Wrong)
-        assertEquals(PinCheck.Ok, reopened.checkSettingsMaster("826431"))
+        assertTrue(reopened.checkAdmin("7162") is PinCheck.Wrong)
+        assertEquals(PinCheck.Ok, reopened.checkAdmin("826431"))
     }
 
     @Test fun existingUpgradeProvenanceIsNotACustomerWideDefault() {
         val prefs = Preferences()
         val authority = MemoryAdminStore()
-        prefs.values[PinVault.LEGACY_ADMIN_KEY] = "true"
+        prefs.values["play_legacy_admin_allowed"] = "true"
         val vault = PinVault(prefs, authority, { AdminMigration.initialState(prefs.values) })
-        assertTrue(vault.legacyAdminAllowed())
+        assertTrue(vault.needsAdminSetup())
         assertTrue(vault.setAdmin("826431"))
         val reopened = PinVault(prefs, authority, { error("Already initialized") })
-        assertFalse(reopened.legacyAdminAllowed())
-        assertEquals(PinCheck.Ok, reopened.checkSettingsMaster("826431"))
+        assertEquals(PinCheck.Ok, reopened.checkAdmin("826431"))
     }
 }

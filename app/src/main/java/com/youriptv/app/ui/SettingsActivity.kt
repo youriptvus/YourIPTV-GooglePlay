@@ -513,8 +513,8 @@ class SettingsActivity : ListActivity() {
             if (!hasAuthorization(token)) return@choose
             val reason = if (i == 0) if (locked) "turn Settings lock off" else "turn Settings lock on"
                 else if (options[i] == "Change Admin PIN") "change the Admin PIN" else "manage the custom Settings PIN"
-            Dialogs.requireSettingsMaster(this, reason, canUse = { hasAuthorization(token) }) {
-                if (!hasAuthorization(token)) return@requireSettingsMaster
+            Dialogs.requireAdmin(this, reason, canUse = { hasAuthorization(token) }) {
+                if (!hasAuthorization(token)) return@requireAdmin
                 if (i == 0) {
                     // End this local visit before changing policy; the shared flow revokes all retained screens/tickets.
                     visit.endVisit()

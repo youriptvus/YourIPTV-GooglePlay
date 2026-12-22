@@ -30,7 +30,7 @@ class PublicProviderTest {
     }
 
     @Test fun adminCredentialsAndMigrationAuthorityCannotBeImportedOrExported() {
-        val attempted = mapOf("admin_pin_hash" to "synthetic", "admin_pin_salt" to "synthetic", PinVault.LEGACY_ADMIN_KEY to "true")
+        val attempted = mapOf("admin_pin_hash" to "synthetic", "admin_pin_salt" to "synthetic", "play_legacy_admin_allowed" to "true")
         assertTrue(BackupKeys.sanitize(attempted).isEmpty())
     }
 

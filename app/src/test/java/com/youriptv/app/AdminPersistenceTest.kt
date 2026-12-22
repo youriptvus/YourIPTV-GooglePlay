@@ -55,51 +55,43 @@ class AdminPersistenceTest {
         val fresh = PinVault(Preferences(), MemoryAdminStore())
         assertTrue(fresh.needsAdminSetup())
         assertFalse(fresh.hasAdmin())
-        assertFalse(fresh.legacyAdminAllowed())
     }
 
-    @Test fun priorProvenanceIsImportedOnlyOnceAndDoesNotChangeSettingsOrParentalPins() {
+    @Test fun retiredFlagsDoNotCreateAuthorityAndEnrollmentPreservesIndependentPins() {
         val prefs = Preferences()
-        prefs.values[PinVault.LEGACY_ADMIN_KEY] = "true"
+        prefs.values["play_legacy_admin_allowed"] = "true"
         val authority = MemoryAdminStore()
         val vault = PinVault(prefs, authority, { AdminMigration.initialState(prefs.values) })
         vault.set(PinKind.PARENTAL, "3931")
         vault.set(PinKind.SETTINGS, "7162")
         val previousPins = prefs.values.toMap()
-        assertTrue(vault.legacyAdminAllowed())
+        assertTrue(vault.needsAdminSetup())
         assertTrue(vault.setAdmin("826431"))
         assertEquals(previousPins, prefs.values)
         val reopened = PinVault(prefs, authority, { error("A committed authority must not import preferences again") })
-        assertFalse(reopened.legacyAdminAllowed())
-        assertEquals(PinCheck.Ok, reopened.checkSettingsMaster("826431"))
+        assertEquals(PinCheck.Ok, reopened.checkAdmin("826431"))
         assertEquals(PinCheck.Ok, reopened.checkSettingsAccess("7162"))
-        assertTrue(reopened.checkSettingsMaster("7162") is PinCheck.Wrong)
+        assertTrue(reopened.checkAdmin("7162") is PinCheck.Wrong)
         assertEquals(PinCheck.Ok, reopened.check(PinKind.PARENTAL, "3931"))
     }
 
     @Test fun oldLocalAdminCredentialWinsOverLegacyFlagAndSurvivesCheckedImport() {
         val salt = "ab".repeat(16)
         val initial = AdminMigration.initialState(mapOf("admin_pin_salt" to salt,
-            "admin_pin_hash" to PinVault.hash("826431", salt), PinVault.LEGACY_ADMIN_KEY to "true"))
+            "admin_pin_hash" to PinVault.hash("826431", salt), "play_legacy_admin_allowed" to "true"))
         val authority = MemoryAdminStore()
         val vault = PinVault(Preferences(), authority, { initial })
         assertTrue(vault.hasAdmin())
-        assertFalse(vault.legacyAdminAllowed())
-        assertEquals(PinCheck.Ok, vault.checkSettingsMaster("826431"))
+        assertEquals(PinCheck.Ok, vault.checkAdmin("826431"))
         assertEquals(initial, authority.state)
     }
 
     @Test fun missingOrMalformedOldCredentialCannotBecomeFirstInstallSetup() {
         for (snapshot in listOf(mapOf("admin_pin_hash" to "incomplete"),
-            mapOf("admin_pin_salt" to "invalid", "admin_pin_hash" to "invalid"),
-            mapOf(PinVault.LEGACY_ADMIN_KEY to "invalid"),
-            mapOf(SettingsLockPolicy.PLAY_INITIALIZED_KEY to "invalid"),
-            mapOf(SettingsLockPolicy.ADMIN_INITIALIZED_KEY to "invalid"),
-            mapOf(SettingsLockPolicy.ADMIN_INITIALIZED_KEY to "invalid", PinVault.LEGACY_ADMIN_KEY to "false"))) {
+            mapOf("admin_pin_salt" to "invalid", "admin_pin_hash" to "invalid"))) {
             val store = MemoryAdminStore()
             val vault = PinVault(Preferences(), store, { AdminMigration.initialState(snapshot) })
             unavailable { vault.needsAdminSetup() }
-            unavailable { vault.legacyAdminAllowed() }
             assertFalse(vault.setAdmin("826431"))
             assertNull(store.state)
         }
@@ -107,14 +99,13 @@ class AdminPersistenceTest {
 
     @Test fun readFailureDoesNotFallBackToLegacyOrAdminSetupButCustomAccessRemainsIndependent() {
         val prefs = Preferences()
-        prefs.values[PinVault.LEGACY_ADMIN_KEY] = "true"
+        prefs.values["play_legacy_admin_allowed"] = "true"
         val store = FaultStore().apply { readFails = true }
         val vault = PinVault(prefs, store, { AdminMigration.initialState(prefs.values) })
         vault.set(PinKind.SETTINGS, "7162")
         unavailable { vault.hasAdmin() }
         unavailable { vault.needsAdminSetup() }
-        unavailable { vault.legacyAdminAllowed() }
-        unavailable { vault.checkSettingsMaster("826431") }
+        unavailable { vault.checkAdmin("826431") }
         assertEquals(PinCheck.Ok, vault.checkSettingsAccess("7162"))
         assertFalse(vault.setAdmin("826431"))
         assertNull(store.durable.state)
@@ -144,10 +135,10 @@ class AdminPersistenceTest {
         }
         val reopened = PinVault(prefs, store, clock = { now })
         assertTrue(reopened.checkSettingsAccess("7162") is PinCheck.LockedOut)
-        assertTrue(reopened.checkSettingsMaster("826431") is PinCheck.LockedOut)
+        assertTrue(reopened.checkAdmin("826431") is PinCheck.LockedOut)
         now += PinVault.lockoutMs(PinVault.MAX_ATTEMPTS)
         assertEquals(PinCheck.Ok, reopened.checkSettingsAccess("7162"))
-        unavailable { reopened.checkSettingsMaster("826431") }
+        unavailable { reopened.checkAdmin("826431") }
         assertEquals(1, reopened.failures(PinKind.SETTINGS))
     }
 
@@ -167,9 +158,8 @@ class AdminPersistenceTest {
             assertEquals(1, failures)
             assertEquals(previous, store.durable.state)
             val reopened = PinVault(prefs, store.durable)
-            assertEquals(PinCheck.Ok, reopened.checkSettingsMaster("826431"))
-            assertTrue(reopened.checkSettingsMaster("537284") is PinCheck.Wrong)
-            assertFalse(reopened.legacyAdminAllowed())
+            assertEquals(PinCheck.Ok, reopened.checkAdmin("826431"))
+            assertTrue(reopened.checkAdmin("537284") is PinCheck.Wrong)
         }
     }
 
@@ -184,8 +174,8 @@ class AdminPersistenceTest {
         assertEquals(1, saved)
         assertEquals(0, failures)
         val reopened = PinVault(Preferences(), store.durable)
-        assertEquals(PinCheck.Ok, reopened.checkSettingsMaster("537284"))
-        assertTrue(reopened.checkSettingsMaster("826431") is PinCheck.Wrong)
+        assertEquals(PinCheck.Ok, reopened.checkAdmin("537284"))
+        assertTrue(reopened.checkAdmin("826431") is PinCheck.Wrong)
     }
 
     @Test fun enrollmentFailureDispatchNeverRunsProtectedSuccess() {

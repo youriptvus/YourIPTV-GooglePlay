@@ -205,7 +205,7 @@ class SettingsDefaultsInstrumentation : Instrumentation() {
                 Settings(c).pins.setAdmin("738164"); removeChoice(c)
                 val s = Settings(c)
                 check(!s.settingsLockEnabled)
-                check(s.pins.checkSettingsMaster("738164") == PinCheck.Ok)
+                check(s.pins.checkAdmin("738164") == PinCheck.Ok)
             }
             checkStep("existing Settings PIN protects missing local state after Play initialization") {
                 val c = fixture("restored")

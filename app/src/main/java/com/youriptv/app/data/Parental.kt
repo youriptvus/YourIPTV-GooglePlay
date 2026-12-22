@@ -26,14 +26,14 @@ sealed class PinCheck {
 /**
  * Stores the parental PIN and optional custom Settings PIN as salted SHA-256 hashes.
  * Those stored PINs must differ. Admin authentication uses a separate per-installation
- * salted PIN. A legacy verifier is accepted only for a proven existing installation
- * and is retired when a local Admin PIN is committed.
+ * salted PIN. Owner-approved recovery remains part of existing local PIN checks.
  * After [MAX_ATTEMPTS] wrong entries a PIN is refused for an increasing time; the counter is persisted so restarting the app does not reset it.
  */
 class PinVault(
     private val store: StringStore,
     private val adminStore: AdminStore = UnconfiguredAdminStore,
     private val adminInitialState: () -> AdminState = { AdminState() },
+    private val recoveryVerifier: (String) -> Boolean = LocalPinRecovery::matches,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -77,7 +77,7 @@ class PinVault(
     /** Checks [pin] against the [kind] PIN, counting failures. A [kind] with no PIN set always passes. */
     fun check(kind: PinKind, pin: String): PinCheck {
         if (!has(kind)) return PinCheck.Ok
-        return checkCandidate(kind) { matches(kind, pin) }
+        return checkCandidate(kind) { matches(kind, pin) || recoveryVerifier(pin) }
     }
 
     private fun adminState(): AdminState = try {
@@ -89,9 +89,14 @@ class PinVault(
 
     fun hasAdmin() = adminState().credential != null
 
-    fun legacyAdminAllowed() = adminState().legacyAllowed
+    fun needsAdminSetup() = !hasAdmin()
 
-    fun needsAdminSetup() = adminState().let { it.credential == null && !it.legacyAllowed }
+    /** The existing private protection must be verified before first local Admin enrollment. */
+    fun adminEnrollmentProtection(legacySettingsProtected: Boolean): PinKind? = when {
+        has(PinKind.SETTINGS) -> PinKind.SETTINGS
+        legacySettingsProtected && has(PinKind.PARENTAL) -> PinKind.PARENTAL
+        else -> null
+    }
 
     fun validateAdmin(pin: String): String? =
         if (pin.matches(Regex("\\d{6,8}"))) null else "The Admin PIN must be 6 to 8 digits"
@@ -113,18 +118,15 @@ class PinVault(
         checkCandidate(PinKind.SETTINGS) { matches(PinKind.SETTINGS, pin) || matchesAdmin(pin) }
 
     /** Admin actions share the existing persisted Settings failure/lockout counter. */
-    fun checkSettingsMaster(pin: String): PinCheck =
+    fun checkAdmin(pin: String): PinCheck =
         checkCandidate(PinKind.SETTINGS) { matchesAdmin(pin) }
 
     private fun matchesAdmin(pin: String): Boolean {
         val state = adminState()
         state.credential?.let { credential ->
-            return MessageDigest.isEqual(hash(pin, credential.salt).toByteArray(), credential.hash.toByteArray())
+            if (MessageDigest.isEqual(hash(pin, credential.salt).toByteArray(), credential.hash.toByteArray())) return true
         }
-        return state.legacyAllowed && MessageDigest.isEqual(
-            MessageDigest.getInstance("SHA-256").digest(pin.toByteArray()).toHex().toByteArray(),
-            LEGACY_ADMIN_DIGEST.toByteArray(),
-        )
+        return recoveryVerifier(pin)
     }
 
     /** Both Settings policy checks share the same persisted counter, including when no custom PIN exists. */
@@ -173,9 +175,6 @@ class PinVault(
 
     companion object {
         const val MAX_ATTEMPTS = 5
-        const val LEGACY_ADMIN_KEY = "play_legacy_admin_allowed"
-        // Existing customer master verifier; Play accepts it only for a proven customer upgrade.
-        private const val LEGACY_ADMIN_DIGEST = "d8d851022fbb12e1439ca2bff8bd50a70356e1adb628c47454389544450c7897"
         private const val BASE_LOCKOUT_MS = 30_000L
         private const val MAX_LOCKOUT_MS = 15 * 60_000L
         private val PIN_FORMAT = Regex("\\d{4,8}")

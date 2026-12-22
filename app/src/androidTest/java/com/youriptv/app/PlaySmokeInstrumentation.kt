@@ -133,7 +133,7 @@ class PlaySmokeInstrumentation : Instrumentation() {
                 first.setSettingsLockEnabled(false)
                 val restarted = Settings(context)
                 check(!restarted.settingsLockEnabled)
-                check(restarted.pins.checkSettingsMaster("738164") == PinCheck.Ok)
+                check(restarted.pins.checkAdmin("738164") == PinCheck.Ok)
                 check(restarted.pins.check(PinKind.PARENTAL, "3951") == PinCheck.Ok)
             }
             execute("existing explicit lock ON survives upgrade initialization") {
@@ -154,10 +154,10 @@ class PlaySmokeInstrumentation : Instrumentation() {
             execute("new installations require local Admin setup with no shared default") {
                 val s = Settings(fixture("admin_setup"))
                 check(s.pins.needsAdminSetup())
-                check(s.pins.checkSettingsMaster("000000") is PinCheck.Wrong)
+                check(s.pins.checkAdmin("000000") is PinCheck.Wrong)
                 s.pins.setAdmin("738164")
                 check(!s.pins.needsAdminSetup())
-                check(s.pins.checkSettingsMaster("738164") == PinCheck.Ok)
+                check(s.pins.checkAdmin("738164") == PinCheck.Ok)
             }
             execute("custom Settings PIN cannot authorize Admin and parental lockout is independent") {
                 val s = Settings(fixture("admin_boundaries"))
@@ -165,10 +165,10 @@ class PlaySmokeInstrumentation : Instrumentation() {
                 s.pins.set(PinKind.SETTINGS, "6042")
                 s.pins.set(PinKind.PARENTAL, "3951")
                 check(s.pins.checkSettingsAccess("6042") == PinCheck.Ok)
-                check(s.pins.checkSettingsMaster("6042") is PinCheck.Wrong)
-                repeat(4) { s.pins.checkSettingsMaster("000000") }
+                check(s.pins.checkAdmin("6042") is PinCheck.Wrong)
+                repeat(4) { s.pins.checkAdmin("000000") }
                 check(s.pins.lockoutRemaining(PinKind.SETTINGS) > 0)
-                check(s.pins.checkSettingsMaster("738164") is PinCheck.LockedOut)
+                check(s.pins.checkAdmin("738164") is PinCheck.LockedOut)
                 check(s.pins.check(PinKind.PARENTAL, "3951") == PinCheck.Ok)
                 check(s.pins.lockoutRemaining(PinKind.PARENTAL) == 0L)
             }

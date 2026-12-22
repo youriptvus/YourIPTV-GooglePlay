@@ -8,11 +8,13 @@ This candidate keeps the existing application identity and Play delivery policy.
 - Returning to Live TV remembers its category, selected channel row and separately playing preview. Category/channel reordering is resolved by identity. An explicit guide request or changed playlist takes priority; missing, hidden or locked content is not automatically replayed.
 - App-visible wording uses U.S. English. XMLTV protocol tags retain their required spelling.
 - About offers optional YourIPTV Support installation and opening instructions. Installation, Android permissions, screen sharing and remote control require the user's own actions. Play delivery retains no APK self-updater or package-install permission.
-- Both delivery selections use a per-install Admin PIN. Transactional initialization and replacement preserve prior authority on failed writes; unavailable Admin storage never enables setup or legacy access. Compatible delivery changes preserve explicit legacy decisions and both initialization markers, including restarts before the first Admin operation. Ordinary Settings defaults and parental/custom PINs remain separate.
+- Both delivery selections use a per-install Admin PIN. Transactional initialization and replacement preserve prior authority on failed writes; unavailable Admin storage never enables setup. Historic shared-authorization flags grant no authority. First local enrollment no longer asks for a shared setup PIN; existing private Settings protection is verified first where present. Owner-approved hidden recovery remains in existing local PIN fields with their rate limits. Ordinary Settings defaults and parental/custom PINs remain separate.
 
 ## Recorded checks
 
 Completed full suites are preserved rather than repeated. Navigation and Admin changes are checked separately; these results must not be described as a new complete suite on the final source revision.
+
+The owner-approved recovery correction supersedes the earlier Admin authentication behavior. Its 59 affected host checks passed, and current release lint has zero errors and303 warnings. The new 12-case native fixture and actual recovery/first-enrollment UI still require fresh device evidence. Earlier native/UI results below are historical evidence for the preceding source and do not certify the changed behavior.
 
 | Check | Result |
 | --- | --- |
@@ -25,10 +27,14 @@ Completed full suites are preserved rather than repeated. Navigation and Admin c
 | Latest release lint after touch-mode correction | No errors;303 warnings |
 | Focused Admin policy and persistence host checks | 30 tests in 3 classes; no failures, errors or skipped tests; preserved before the final cross-update correction |
 | Final cross-update host checks | 17 tests in 2 classes; no failures, errors or skipped tests; includes 7 real Settings startup/reconstruction regressions |
-| Changed customer-flavor Admin cases in this Play checkout | 3 tests; no failures, errors or skipped tests; selected-source coverage, not independent customer APK validation |
+| Preserved customer-flavor Admin cases in this Play checkout before recovery | 3 tests; no failures, errors or skipped tests; selected-source coverage, not independent customer APK validation |
 | Latest Play release lint after the Admin cross-update correction | No errors;303 warnings |
-| Native Admin persistence checks | 10 actual isolated-device cases passed; zero failures and successful instrumentation completion |
-| Admin UI checks on the corrected isolated Play APK | 8 observed checks passed: ordinary Settings off, canceled enrollment, confirmed enrollment, persistence after restart, wrong-PIN denial, correct-PIN access, fresh Admin authorization for policy changes, and restoration of the lock-off choice |
+| Preserved native Admin persistence checks before the recovery correction | 10 actual isolated-device cases passed; zero failures and successful instrumentation completion |
+| Preserved Admin UI checks before the recovery correction | 8 observed checks passed: ordinary Settings off, canceled enrollment, confirmed enrollment, persistence after restart, wrong-PIN denial, correct-PIN access, fresh Admin authorization for policy changes, and restoration of the lock-off choice |
+| Recovery correction host checks | 59 tests in7 classes; zero failures, errors or skipped tests; covers changed local PIN/recovery policy, parental behavior, actual Settings upgrades, durable failure behavior and the backup boundary |
+| Recovery correction current release lint | Zero errors;303 warnings |
+| Changed customer-flavor recovery cases in this Play checkout | 3 tests passed; zero failures, errors or skipped tests; selected-source coverage only, separate from independent customer APK validation |
+| Recovery correction native and actual recovery UI checks | Pending; the new native fixture contains12 cases and no fresh device pass is claimed here |
 | Final Play Live recall smoke | Actual Live video and previous-channel identity swap verified after playback became established; production APK/profile preservation verified; no fatal exceptions in the retained test-app log buffer |
 | Preserved earlier navigation TV checks | Previous-channel toggling, cold restart recall, recall after a movie, category/focus/preview restoration and optional Support entry verified on the preceding isolated APK; original artifact/source scope retained |
 | Independent customer Admin host checks | 56 affected tests passed; lint has zero errors and317 warnings; final customer native/device verification remains pending |
@@ -36,7 +42,7 @@ Completed full suites are preserved rather than repeated. Navigation and Admin c
 
 The original full-suite XML, lint results and successful invocation records are retained privately. The six listing-return checks, four subsequent category-focus checks and two new touch-mode focus checks are twelve distinct checks across three separate runs per distribution; a fresh twelve-test rerun is not claimed. Targeted checks do not replace the original evidence or certify unexecuted scenarios.
 
-The final 17-case Admin run repeats 10 persistence cases after the cross-update correction and adds 7 actual Settings startup/reconstruction cases. These overlapping runs are not separate complete suites. The broader navigation TV observations precede the Admin persistence update; the new native, Admin UI and established-playback recall observations identify the corrected Play APK separately. The three customer-flavor cases validate this checkout's source selection only.
+The preserved 17-case Admin run repeats10 persistence cases after the earlier cross-update correction and adds7 actual Settings startup/reconstruction cases. The latest59-case recovery run includes affected portions of that prior coverage plus new recovery policy and changed parental checks. These overlapping runs are not separate complete suites. The broader navigation, earlier native/Admin UI and established-playback recall observations retain their original source/artifact scope. Customer-flavor cases validate this checkout's source selection only.
 
 The first short recall observation occurred during cold-start buffering and did not establish a channel change. It is retained without a passing claim. A later input after actual video playback was inspected swapped the current and previous channel identities and played actual video. This does not establish response timing during startup or provider/background-import delays. Guarded UI helper attempts that selected an unavailable label or had no navigation focus stopped safely; they are not counted as passing application checks.
 

@@ -60,76 +60,83 @@ class AdminUpgradeCompatibilityTest {
         }
     }
 
-    @Test fun customerToPlayPreservesExplicitLegacyDenialAcrossStartupBeforeFirstAdminUse() {
-        for (lockChoice in listOf(false, true)) {
+    @Test fun savedLockChoicesSurviveRepeatedStartupBeforeFirstAdminUse() {
+        for (choice in listOf(false, true)) {
             val preferences = Preferences(mapOf(SettingsLockPolicy.ADMIN_INITIALIZED_KEY to true,
-                SettingsLockPolicy.LOCAL_KEY to lockChoice, PinVault.LEGACY_ADMIN_KEY to "false"))
+                SettingsLockPolicy.LOCAL_KEY to choice, "play_legacy_admin_allowed" to "true"))
             val authority = MemoryAdminStore()
             repeat(3) {
-                assertEquals(lockChoice, Settings(preferences.context(), authority).settingsLockEnabled)
+                assertEquals(choice, Settings(preferences.context(), authority).settingsLockEnabled)
                 assertNull(authority.state)
-                assertEquals("false", preferences.values[PinVault.LEGACY_ADMIN_KEY])
             }
-            val reopened = Settings(preferences.context(), authority)
-            assertTrue(reopened.pins.needsAdminSetup())
-            assertFalse(reopened.pins.legacyAdminAllowed())
+            assertTrue(Settings(preferences.context(), authority).pins.needsAdminSetup())
         }
     }
 
-    @Test fun customerInitializedWithoutLegacyFlagCannotGainLegacyAuthorityOnPlayUpdate() {
-        val preferences = Preferences(mapOf(SettingsLockPolicy.ADMIN_INITIALIZED_KEY to true))
-        val authority = MemoryAdminStore()
-        repeat(3) { Settings(preferences.context(), authority); assertNull(authority.state) }
-        assertEquals("false", preferences.values[PinVault.LEGACY_ADMIN_KEY])
-        val reopened = Settings(preferences.context(), authority)
-        assertTrue(reopened.pins.needsAdminSetup())
-        assertFalse(reopened.pins.legacyAdminAllowed())
-    }
-
-    @Test fun explicitLegacyDenialIsPreservedEvenWithoutEitherInitializationMarker() {
-        val preferences = Preferences(mapOf(PinVault.LEGACY_ADMIN_KEY to "false"))
-        val authority = MemoryAdminStore()
-        repeat(3) { Settings(preferences.context(), authority); assertNull(authority.state) }
-        assertEquals("false", preferences.values[PinVault.LEGACY_ADMIN_KEY])
-        assertFalse(Settings(preferences.context(), authority).pins.legacyAdminAllowed())
-    }
-
-    @Test fun aValidPendingLegacyUpgradeRemainsEligibleAcrossBothInitializationMarkers() {
-        val preferences = Preferences(mapOf(SettingsLockPolicy.ADMIN_INITIALIZED_KEY to true,
-            PinVault.LEGACY_ADMIN_KEY to "true"))
-        val authority = MemoryAdminStore()
-        repeat(3) { Settings(preferences.context(), authority); assertNull(authority.state) }
-        assertEquals("true", preferences.values[PinVault.LEGACY_ADMIN_KEY])
-        val reopened = Settings(preferences.context(), authority)
-        assertTrue(reopened.pins.legacyAdminAllowed())
-        assertFalse(reopened.pins.needsAdminSetup())
-    }
-
-    @Test fun genuinePreMarkerInstallationKeepsLegacyUpgradeEligibility() {
+    @Test fun oldNonemptyPreferencesDoNotForceSettingsLockedOrCreateAdminAuthority() {
         val preferences = Preferences(mapOf("resume_last" to true))
         val authority = MemoryAdminStore()
-        repeat(3) { Settings(preferences.context(), authority); assertNull(authority.state) }
-        assertEquals("true", preferences.values[PinVault.LEGACY_ADMIN_KEY])
-        assertTrue(Settings(preferences.context(), authority).pins.legacyAdminAllowed())
+        repeat(3) { assertFalse(Settings(preferences.context(), authority).settingsLockEnabled) }
+        assertTrue(Settings(preferences.context(), authority).pins.needsAdminSetup())
+        assertFalse(preferences.values.containsKey("play_legacy_admin_allowed"))
     }
 
-    @Test fun freshPlayReconstructionBeforeFirstAdminUseDoesNotCreateLegacyEligibility() {
-        val preferences = Preferences()
-        val authority = MemoryAdminStore()
-        repeat(3) { assertFalse(Settings(preferences.context(), authority).settingsLockEnabled); assertNull(authority.state) }
-        assertEquals("false", preferences.values[PinVault.LEGACY_ADMIN_KEY])
-        val reopened = Settings(preferences.context(), authority)
-        assertTrue(reopened.pins.needsAdminSetup())
-        assertFalse(reopened.pins.legacyAdminAllowed())
+    @Test fun historicFlagsNeverAuthorizeAdminOnEitherDeliveryUpdate() {
+        for (flag in listOf("true", "false", "invalid")) {
+            val preferences = Preferences(mapOf(SettingsLockPolicy.ADMIN_INITIALIZED_KEY to true,
+                SettingsLockPolicy.PLAY_INITIALIZED_KEY to true, "play_legacy_admin_allowed" to flag))
+            val authority = MemoryAdminStore()
+            repeat(3) { assertFalse(Settings(preferences.context(), authority).settingsLockEnabled) }
+            val reopened = Settings(preferences.context(), authority)
+            assertTrue(reopened.pins.needsAdminSetup())
+            assertFalse(reopened.pins.hasAdmin())
+            assertEquals(flag, preferences.values["play_legacy_admin_allowed"])
+        }
     }
 
-    @Test fun malformedCustomerMarkerCannotBeHiddenByPlayStartupOrAnExplicitLegacyFlag() {
-        val preferences = Preferences(mapOf(SettingsLockPolicy.ADMIN_INITIALIZED_KEY to "invalid",
-            SettingsLockPolicy.PLAY_INITIALIZED_KEY to true, PinVault.LEGACY_ADMIN_KEY to "false"))
+    @Test fun oldLocalAdminAndExplicitUnlockedChoiceArePreserved() {
+        val salt = "ab".repeat(16)
+        val preferences = Preferences(mapOf("admin_pin_salt" to salt,
+            "admin_pin_hash" to PinVault.hash("826431", salt), SettingsLockPolicy.LOCAL_KEY to false))
         val authority = MemoryAdminStore()
-        repeat(3) { Settings(preferences.context(), authority); assertNull(authority.state) }
+        val first = Settings(preferences.context(), authority)
+        assertFalse(first.settingsLockEnabled)
+        assertEquals(com.youriptv.app.data.PinCheck.Ok, first.pins.checkAdmin("826431"))
         val reopened = Settings(preferences.context(), authority)
-        try { reopened.pins.needsAdminSetup(); fail("Malformed provenance must be unavailable") }
+        assertFalse(reopened.settingsLockEnabled)
+        assertFalse(reopened.pins.needsAdminSetup())
+        assertEquals(com.youriptv.app.data.PinCheck.Ok, reopened.pins.checkAdmin("826431"))
+    }
+
+    @Test fun customSettingsProtectionIsRetainedAndSelectedBeforeEnrollment() {
+        val salt = "ab".repeat(16)
+        val preferences = Preferences(mapOf("settings_pin_salt" to salt,
+            "settings_pin_hash" to PinVault.hash("7162", salt)))
+        val settings = Settings(preferences.context(), MemoryAdminStore())
+        assertTrue(settings.settingsLockEnabled)
+        assertTrue(settings.pins.needsAdminSetup())
+        assertEquals(com.youriptv.app.data.PinKind.SETTINGS, settings.pins.adminEnrollmentProtection(settings.isLegacySettingsLock()))
+        assertEquals(com.youriptv.app.data.PinCheck.Ok, settings.pins.check(com.youriptv.app.data.PinKind.SETTINGS, "7162"))
+        assertFalse(settings.pins.hasAdmin())
+    }
+
+    @Test fun parentalBackedSettingsProtectionIsRetainedAndSelectedBeforeEnrollment() {
+        val salt = "ab".repeat(16)
+        val preferences = Preferences(mapOf("pin_salt" to salt, "pin_hash" to PinVault.hash("3931", salt),
+            "lock_settings" to true))
+        val settings = Settings(preferences.context(), MemoryAdminStore())
+        assertTrue(settings.settingsLockEnabled)
+        assertEquals(com.youriptv.app.data.PinKind.PARENTAL, settings.pins.adminEnrollmentProtection(settings.isLegacySettingsLock()))
+        assertEquals(com.youriptv.app.data.PinCheck.Ok, settings.pins.check(com.youriptv.app.data.PinKind.PARENTAL, "3931"))
+        assertTrue(settings.pins.needsAdminSetup())
+    }
+
+    @Test fun incompleteLocalAdminPreferencesRemainUnavailableWithoutLockingOrdinarySettings() {
+        val preferences = Preferences(mapOf("admin_pin_hash" to "incomplete"))
+        val authority = MemoryAdminStore()
+        val settings = Settings(preferences.context(), authority)
+        assertFalse(settings.settingsLockEnabled)
+        try { settings.pins.needsAdminSetup(); fail("Incomplete local authority must be unavailable") }
         catch (_: AdminStorageException) { }
         assertNull(authority.state)
     }

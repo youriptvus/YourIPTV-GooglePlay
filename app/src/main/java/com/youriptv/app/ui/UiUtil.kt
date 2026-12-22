@@ -96,30 +96,37 @@ object Dialogs {
         requireCode(a, PinKind.PARENTAL, "Enter parental PIN — $reason", onCancel, onOk)
 
     /** Settings require the Admin or custom PIN while the explicit Settings lock is enabled. */
-    fun requireSettingsPin(a: Activity, reason: String, onCancel: (() -> Unit)? = null, canUse: () -> Boolean = { true }, onOk: () -> Unit) =
+    fun requireSettingsPin(a: Activity, reason: String, onCancel: (() -> Unit)? = null, canUse: () -> Boolean = { true }, onOk: () -> Unit) {
+        val settings = YourIptvApp.instance.settings
+        try {
+            if (settings.isSettingsLocked() && !settings.pins.has(PinKind.SETTINGS) && settings.pins.needsAdminSetup()) {
+                requireAdmin(a, reason, onCancel, canUse, onOk)
+                return
+            }
+        } catch (_: AdminStorageException) { adminStorageUnavailable(a, onCancel); return }
         requireCode(a, PinKind.SETTINGS, "Enter Settings PIN — $reason", onCancel, onOk, canUse = canUse)
+    }
 
     /** Administrative changes require a local Admin PIN, with the existing Settings lockout. */
-    fun requireSettingsMaster(a: Activity, reason: String, onCancel: (() -> Unit)? = null, canUse: () -> Boolean = { true }, onOk: () -> Unit) {
+    fun requireAdmin(a: Activity, reason: String, onCancel: (() -> Unit)? = null, canUse: () -> Boolean = { true }, onOk: () -> Unit) {
         if (a.isFinishing || a.isDestroyed || !canUse()) { onCancel?.invoke(); return }
         val vault = YourIptvApp.instance.settings.pins
         val wait = vault.lockoutRemaining(PinKind.SETTINGS)
         if (wait > 0) { toast(a, lockoutText(PinKind.SETTINGS, wait)); onCancel?.invoke(); return }
-        val title = try {
+        try {
             if (vault.needsAdminSetup()) {
-                createAdminPin(a, onCancel, canUse, onOk)
+                val protection = vault.adminEnrollmentProtection(YourIptvApp.instance.settings.isLegacySettingsLock())
+                if (protection == null) createAdminPin(a, onCancel, canUse, onOk)
+                else requireCode(a, protection, "Enter ${protection.label} — $reason", onCancel,
+                    onOk = { createAdminPin(a, onCancel, canUse, onOk) }, privatePinOnly = true, canUse = canUse)
                 return
             }
-            if (vault.legacyAdminAllowed()) "Enter existing Settings master PIN — $reason" else "Enter Admin PIN — $reason"
         } catch (_: AdminStorageException) {
             adminStorageUnavailable(a, onCancel)
             return
         }
-        requireCode(a, PinKind.SETTINGS, title, onCancel, masterOnly = true, canUse = canUse, onOk = {
-            try {
-                if (!vault.hasAdmin()) createAdminPin(a, onCancel, canUse, onOk) else onOk()
-            } catch (_: AdminStorageException) { adminStorageUnavailable(a, onCancel) }
-        })
+        requireCode(a, PinKind.SETTINGS, "Enter Admin PIN — $reason", onCancel, adminOnly = true,
+            canUse = canUse, onOk = onOk)
     }
 
     internal fun adminStorageUnavailable(a: Activity, onCancel: (() -> Unit)? = null) {
@@ -151,12 +158,12 @@ object Dialogs {
         }
     }
 
-    private fun requireCode(a: Activity, kind: PinKind, title: String, onCancel: (() -> Unit)?, onOk: () -> Unit, masterOnly: Boolean = false, canUse: () -> Boolean = { true }) {
+    private fun requireCode(a: Activity, kind: PinKind, title: String, onCancel: (() -> Unit)?, onOk: () -> Unit, adminOnly: Boolean = false, privatePinOnly: Boolean = false, canUse: () -> Boolean = { true }) {
         if (a.isFinishing || a.isDestroyed || !canUse()) { onCancel?.invoke(); return }
         val settings = YourIptvApp.instance.settings
         val policy = if (kind == PinKind.SETTINGS) YourIptvApp.instance.settingsFlow.policyToken() else null
         val vault = settings.pins
-        if (kind == PinKind.SETTINGS && !masterOnly && !settings.isSettingsLocked()) { onOk(); return }
+        if (kind == PinKind.SETTINGS && !adminOnly && !privatePinOnly && !settings.isSettingsLocked()) { onOk(); return }
         if (kind != PinKind.SETTINGS && !vault.has(kind)) { onOk(); return }
         val wait = vault.lockoutRemaining(kind)
         if (wait > 0) { toast(a, lockoutText(kind, wait)); onCancel?.invoke(); return }
@@ -166,8 +173,8 @@ object Dialogs {
             if (pin.isEmpty()) { toast(a, "No PIN entered"); onCancel?.invoke(); return@input }
             val result = try {
                 when {
-                    kind != PinKind.SETTINGS -> vault.check(kind, pin)
-                    masterOnly -> vault.checkSettingsMaster(pin)
+                    kind != PinKind.SETTINGS || privatePinOnly -> vault.check(kind, pin)
+                    adminOnly -> vault.checkAdmin(pin)
                     else -> vault.checkSettingsAccess(pin)
                 }
             } catch (_: AdminStorageException) {
