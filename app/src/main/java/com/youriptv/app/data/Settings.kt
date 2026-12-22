@@ -59,16 +59,54 @@ class Settings(context: Context) {
 
     var lastChannelUrl: String
         get() = sp.getString("last_channel", "").orEmpty()
-        set(v) = sp.edit().putString("last_channel", v).remove("last_live_playlist").apply()
+        set(v) { synchronized(LiveChannelRecall.preferenceLock) {
+            sp.edit().putString("last_channel", v).remove("last_live_playlist")
+                .writeLiveRecall(LiveChannelRecall.State()).commit()
+        } }
 
     /** Device-local provenance for the remembered channel; playlist row ids are not portable in backups. */
     var lastLivePlaylistId: Long
         get() = sp.getLong("last_live_playlist", 0L)
         set(v) = sp.edit().putLong("last_live_playlist", v).apply()
 
-    fun rememberLiveChannel(item: MediaItem) {
-        if (item.kind != ItemKind.LIVE || item.isCatchup || item.isLocal) return
-        sp.edit().putString("last_channel", item.url).putLong("last_live_playlist", item.playlistId).apply()
+    /** Save both channels and the legacy startup tuple together before another player can replace them. */
+    fun rememberLiveChannel(item: MediaItem, sourceIdentity: String = "") {
+        if (!LiveChannelRecall.isLiveChannel(item)) return
+        synchronized(LiveChannelRecall.preferenceLock) {
+            val next = LiveChannelRecall.remember(readLiveRecall(), item, sourceIdentity)
+            if (!sp.edit().putString("last_channel", item.url).putLong("last_live_playlist", item.playlistId)
+                .writeLiveRecall(next).commit()) {
+                android.util.Log.w("YourIPTV", "Could not persist live channel history")
+            }
+        }
+    }
+
+    fun previousLiveChannel(current: MediaItem): LiveChannelReference? = synchronized(LiveChannelRecall.preferenceLock) {
+        LiveChannelRecall.previous(readLiveRecall(), current)
+    }
+
+    private fun readLiveRecall(): LiveChannelRecall.State {
+        fun reference(slot: String): LiveChannelReference? {
+            val id = sp.getLong("live_recall_${slot}_playlist", 0L)
+            val url = sp.getString("live_recall_${slot}_url", "").orEmpty()
+            val source = sp.getString("live_recall_${slot}_source", "").orEmpty()
+            return if (id > 0 && url.isNotBlank() && source.isNotBlank()) LiveChannelReference(id, url, source) else null
+        }
+        return LiveChannelRecall.State(reference("current"), reference("previous"))
+    }
+
+    private fun android.content.SharedPreferences.Editor.writeLiveRecall(state: LiveChannelRecall.State):
+        android.content.SharedPreferences.Editor {
+        fun store(slot: String, value: LiveChannelReference?) {
+            if (value == null) {
+                remove("live_recall_${slot}_playlist"); remove("live_recall_${slot}_url"); remove("live_recall_${slot}_source")
+            } else {
+                putLong("live_recall_${slot}_playlist", value.playlistId)
+                putString("live_recall_${slot}_url", value.url); putString("live_recall_${slot}_source", value.sourceIdentity)
+            }
+        }
+        store("current", state.current); store("previous", state.previous)
+        return this
     }
 
     var resumeLastChannel: Boolean
@@ -171,18 +209,20 @@ class Settings(context: Context) {
 
     /** Writes only validated, non-secret settings; PINs and the Settings lock are never touched. */
     fun restoreValues(values: Map<String, Any>) {
-        val e = sp.edit()
-        val restored = BackupKeys.sanitize(values)
-        if (restored.containsKey("last_channel")) e.remove("last_live_playlist")
-        for ((k, v) in restored) {
-            if (BackupKeys.isSecret(k)) continue
-            when (v) {
-                is Boolean -> e.putBoolean(k, v)
-                is Int -> e.putInt(k, v)
-                is String -> e.putString(k, v)
+        synchronized(LiveChannelRecall.preferenceLock) {
+            // A portable restore cannot carry local playlist IDs or a trusted previous-channel pair.
+            val e = sp.edit().remove("last_live_playlist").writeLiveRecall(LiveChannelRecall.State())
+            val restored = BackupKeys.sanitize(values)
+            for ((k, v) in restored) {
+                if (BackupKeys.isSecret(k)) continue
+                when (v) {
+                    is Boolean -> e.putBoolean(k, v)
+                    is Int -> e.putInt(k, v)
+                    is String -> e.putString(k, v)
+                }
             }
+            synchronized(EpgRetentionPolicy.preferenceLock) { e.commit() }
         }
-        synchronized(EpgRetentionPolicy.preferenceLock) { e.commit() }
     }
 
     var parentalRestrictions: BackupParental
@@ -197,9 +237,14 @@ class Settings(context: Context) {
 
     /** Drops per-playlist state so a deleted provider leaves no stream URL (with credentials) behind. */
     fun forgetPlaylist(playlistId: Long, ownsLastChannel: Boolean) {
-        val e = sp.edit().remove("epg_updated_$playlistId")
-        if (ownsLastChannel) e.remove("last_channel")
-        e.apply()
+        synchronized(LiveChannelRecall.preferenceLock) {
+            val provenance = lastLivePlaylistId
+            val e = sp.edit().remove("epg_updated_$playlistId")
+            if (provenance == playlistId || (provenance <= 0L && ownsLastChannel)) {
+                e.remove("last_channel").remove("last_live_playlist")
+            }
+            e.writeLiveRecall(LiveChannelRecall.forgetPlaylist(readLiveRecall(), playlistId)).commit()
+        }
     }
 
     var hideLockedGroups: Boolean

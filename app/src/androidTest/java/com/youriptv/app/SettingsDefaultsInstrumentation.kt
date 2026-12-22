@@ -17,7 +17,12 @@ import org.json.JSONObject
 
 /** Only generated preferences are used. Never reads, clears or changes the user's settings. */
 class SettingsDefaultsInstrumentation : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) { super.onCreate(arguments); start() }
+    private var liveRecallOnly = false
+    override fun onCreate(arguments: Bundle?) {
+        liveRecallOnly = arguments?.getString("liveRecallOnly") == "true"
+        super.onCreate(arguments)
+        start()
+    }
     override fun onStart() {
         if (targetContext.packageName != "com.youriptv.app.playtest") {
             finish(Activity.RESULT_CANCELED, Bundle().apply { putString("error", "Isolated package required") }); return
@@ -36,7 +41,8 @@ class SettingsDefaultsInstrumentation : Instrumentation() {
                     targetContext.getSharedPreferences(name, mode)
             }
         }
-        fun checkStep(name: String, action: () -> Unit) {
+        fun checkStep(name: String, recall: Boolean = false, action: () -> Unit) {
+            if (liveRecallOnly && !recall) return
             try { action(); results.put(JSONObject().put("name", name).put("passed", true)) }
             catch (error: Throwable) { failures++; results.put(JSONObject().put("name", name)
                 .put("passed", false).put("type", error.javaClass.simpleName).put("message", error.message.orEmpty().take(400))
@@ -61,6 +67,69 @@ class SettingsDefaultsInstrumentation : Instrumentation() {
                 check(saved.lastChannelUrl == item.url && saved.lastLivePlaylistId == item.playlistId)
                 saved.lastChannelUrl = "https://startup-fixture.invalid/legacy-import"
                 check(Settings(c).lastLivePlaylistId == 0L)
+            }
+            checkStep("previous live channel survives reconstruction, finite playback and duplicate callbacks", recall = true) {
+                val c = fixture("live_recall_persist")
+                val a = MediaItem(playlistId = 37, kind = ItemKind.LIVE, name = "Channel A", group = "QA",
+                    url = "https://recall-fixture.invalid/channel-a")
+                val b = a.copy(name = "Channel B", url = "https://recall-fixture.invalid/channel-b")
+                Settings(c).rememberLiveChannel(a, "fixture-account")
+                Settings(c).rememberLiveChannel(b, "fixture-account")
+                val reopened = Settings(c)
+                reopened.rememberLiveChannel(b.copy(kind = ItemKind.MOVIE), "fixture-account")
+                reopened.rememberLiveChannel(b.copy(kind = ItemKind.EPISODE), "fixture-account")
+                reopened.rememberLiveChannel(b.copy(isCatchup = true), "fixture-account")
+                reopened.rememberLiveChannel(b.copy(isLocal = true), "fixture-account")
+                reopened.rememberLiveChannel(b, "fixture-account")
+                check(Settings(c).previousLiveChannel(b)?.url == a.url)
+                check(Settings(c).lastChannelUrl == b.url && Settings(c).lastLivePlaylistId == b.playlistId)
+                reopened.rememberLiveChannel(a, "fixture-account")
+                check(Settings(c).previousLiveChannel(a)?.url == b.url)
+            }
+            checkStep("portable restore excludes local recall without changing Settings PIN protection", recall = true) {
+                val c = fixture("live_recall_restore")
+                val s = Settings(c)
+                val a = MediaItem(playlistId = 37, kind = ItemKind.LIVE, name = "Channel A", group = "QA",
+                    url = "https://recall-fixture.invalid/channel-a")
+                val b = a.copy(url = "https://recall-fixture.invalid/channel-b")
+                s.pins.set(PinKind.SETTINGS, "6042")
+                val locked = s.settingsLockEnabled
+                s.rememberLiveChannel(a, "fixture-account"); s.rememberLiveChannel(b, "fixture-account")
+                check(s.backupValues().keys.none { it.startsWith("live_recall_") || it == "last_live_playlist" })
+                s.restoreValues(s.backupValues() + mapOf("live_recall_previous_url" to a.url))
+                val reopened = Settings(c)
+                check(reopened.previousLiveChannel(b) == null && reopened.lastLivePlaylistId == 0L)
+                check(c.getSharedPreferences("settings", 0).all.keys.none { it.startsWith("live_recall_") })
+                check(reopened.settingsLockEnabled == locked && reopened.pins.checkSettingsAccess("6042") == PinCheck.Ok)
+            }
+            checkStep("playlist deletion drops owned recall while preserving an equal URL in another playlist", recall = true) {
+                val c = fixture("live_recall_delete")
+                val s = Settings(c)
+                val a = MediaItem(playlistId = 37, kind = ItemKind.LIVE, name = "Channel A", group = "QA",
+                    url = "https://recall-fixture.invalid/shared-channel")
+                val other = a.copy(playlistId = 38)
+                s.rememberLiveChannel(a, "fixture-account-a"); s.rememberLiveChannel(other, "fixture-account-b")
+                s.forgetPlaylist(a.playlistId, ownsLastChannel = true)
+                check(Settings(c).lastLivePlaylistId == other.playlistId && s.lastChannelUrl == other.url)
+                check(Settings(c).previousLiveChannel(other) == null)
+                s.forgetPlaylist(other.playlistId, ownsLastChannel = false)
+                check(Settings(c).lastChannelUrl.isEmpty() && Settings(c).lastLivePlaylistId == 0L)
+                check(c.getSharedPreferences("settings", 0).all.keys.none { it.startsWith("live_recall_") })
+            }
+            checkStep("legacy URL assignment and changed source identity cannot resurrect old live recall", recall = true) {
+                val c = fixture("live_recall_legacy")
+                val s = Settings(c)
+                val a = MediaItem(playlistId = 37, kind = ItemKind.LIVE, name = "Channel A", group = "QA",
+                    url = "https://recall-fixture.invalid/channel-a")
+                val b = a.copy(url = "https://recall-fixture.invalid/channel-b")
+                s.rememberLiveChannel(a, "fixture-account"); s.rememberLiveChannel(b, "fixture-account")
+                s.lastChannelUrl = a.url
+                check(Settings(c).lastLivePlaylistId == 0L && Settings(c).previousLiveChannel(b) == null)
+                check(c.getSharedPreferences("settings", 0).all.keys.none { it.startsWith("live_recall_") })
+                s.rememberLiveChannel(a, "fixture-account"); s.rememberLiveChannel(b, "fixture-account")
+                s.rememberLiveChannel(b, "replacement-account")
+                check(Settings(c).previousLiveChannel(b) == null)
+                check(c.getSharedPreferences("settings", 0).all.values.none { it == a.url })
             }
             checkStep("fresh autoplay defaults ON without writing a user choice") {
                 val c = fixture("autoplay_fresh")

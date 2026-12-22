@@ -152,7 +152,7 @@ class AppUpdateActivity : ListActivity() {
             else -> {
                 val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 fail(when (status) {
-                    PackageInstaller.STATUS_FAILURE_ABORTED -> "The installation was cancelled."
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> "The installation was canceled."
                     PackageInstaller.STATUS_FAILURE_STORAGE -> "Not enough storage space on this device."
                     PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android blocked the installation. Contact your technician."
                     PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->

@@ -382,7 +382,7 @@ class LiveGuideGrid(
     private fun programsFor(channel: MediaItem): List<Program> {
         val result = cache.windowFor(channel, state.windowStart, state.windowStart + state.span)
         return if (!result.dense) result.programs else listOf(Program(channel.tvgId,
-            state.windowStart, state.windowStart + state.span, "Many programmes — use arrows for details"))
+            state.windowStart, state.windowStart + state.span, "Many programs — use arrows for details"))
     }
 
     /** Actual bounded metadata, separate from compact/density-only row representations. */
@@ -421,7 +421,7 @@ class LiveGuideGrid(
     private fun playArchive(channel: MediaItem, program: Program, quiet: Boolean = false): Boolean {
         val item = app.repo.catchupItem(channel, program)
         if (item == null) {
-            if (!quiet) Dialogs.toast(activity, "This programme is not available in the provider's archive.")
+            if (!quiet) Dialogs.toast(activity, "This program is not available in the provider's archive.")
             return false
         }
         Nav.open(activity, item, listOf(item))
@@ -461,7 +461,7 @@ class LiveGuideGrid(
             if (Catchup.available(channel.catchupDays, program.start, program.end, now)) {
                 opts.add((if (program.end <= now) "Play from archive" else "Play from start") to { playArchive(channel, program) })
             }
-            opts.add("Programme details" to { details(channel, program) })
+            opts.add("Program details" to { details(channel, program) })
             if (program.start > now) {
                 val has = app.repo.hasReminder(channel.playlistId, channel.url, program.start)
                 opts.add((if (has) "Cancel reminder" else "Remind me") to { Scheduler.toggleReminder(activity, channel, program); refreshMarks() })
@@ -471,8 +471,8 @@ class LiveGuideGrid(
                 val label = when {
                     rec?.status == RecordingStatus.RECORDING -> "Stop recording"
                     rec != null -> "Cancel scheduled recording"
-                    program.start > now -> "Record programme"
-                    else -> "Record until programme ends"
+                    program.start > now -> "Record program"
+                    else -> "Record until program ends"
                 }
                 opts.add(label to { Scheduler.toggleProgramRecording(activity, channel, program) { refreshMarks() } })
             }
@@ -486,7 +486,7 @@ class LiveGuideGrid(
     }
 
     private fun searchGuide() {
-        Dialogs.input(activity, "Find channel or programme", "") { text ->
+        Dialogs.input(activity, "Find channel or program", "") { text ->
             val query = text.trim().lowercase()
             if (query.isEmpty()) return@input
             val now = System.currentTimeMillis()

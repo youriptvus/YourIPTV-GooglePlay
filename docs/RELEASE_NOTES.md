@@ -1,5 +1,15 @@
 # YourIPTV release notes
 
+## 1.1.4 (version code 57) - local source candidate
+
+- Remember the previous live channel across app restarts and intervening movie or series playback. Right during full-screen Live TV recalls it without treating non-live playback as a channel change.
+- Restore TV category/row selection and preview context across guide and full-screen transitions.
+- Use U.S. English for app-owned wording, including program and favorites; provider-supplied titles and guide text remain as delivered.
+- Add About > YourIPTV Support with an explicit Open action, external download link and manual installation/setup/session instructions. Screen sharing, optional remote control and stopping support remain user controlled.
+- Retain the earlier playlist authentication/retry, current-time guide, catch-up and held-Back/full-screen return corrections. Settings Lock remains off by default unless an existing saved choice or protection requires it.
+- Prepare Play and customer releases independently at matching version 1.1.4/code57. Play uses Google Play updates; the customer APK keeps its updater. No automatic repository synchronization is introduced.
+- This source candidate is not yet published. Previous artifacts and Play testers, groups, tracks and opt-in links remain unchanged. See [1.1.4 validation](RELEASE_VALIDATION_1_1_4.md) for current checks and limits; historical test totals do not certify this candidate.
+
 ## 1.1.3 (version code 56) - local production candidate
 
 - Keep held Back active across Android window changes so releasing the key does not immediately leave full-screen playback.
@@ -9,9 +19,9 @@
 - Retry failed saves in the same playlist entry, preserve working data and the prior active playlist, and stop account-dependent guide requests after an account rejection until corrected. Explicit independent guides remain usable.
 - Let the guide follow current time during ordinary refresh/resume while preserving deliberate past/future browsing until Jump to now or an explicit guide opening.
 - Preserve the existing Play package, signing configuration, automatic-protection compatibility, Settings Lock defaults and saved user choices. No customer updater or video-capture exclusion is added to Play.
-- Development is local on a separate candidate branch. Phone checks are recorded and TV testing was skipped by the owner. The signed Play bundle, verification APK and metadata passed identity, signature and payload checks. Known catch-up startup and HEVC limitations are recorded in the test report; no upload, publication or tester/track changes have occurred. The existing 1.1.2/code54 artifacts remain unchanged.
+- Development is local on a separate candidate branch. Phone checks and additional December 21 Android TV checks are recorded. TV checks verified actual provider login/retry, live switching and held-Back return, current/past catch-up, movie resume, episode completion/autoplay and paused episode return; remaining TV checks are documented. The signed Play bundle, verification APK and metadata passed identity, signature and payload checks. Phone HEVC failures and catch-up startup delays remain documented; no upload, publication or tester/track changes have occurred. The existing 1.1.2/code54 artifacts remain unchanged.
 
-## Unreleased development
+## Historical migration preparation (superseded)
 
 - Establish one shared phone/TV source with selected Play and customer delivery hooks, controlled one-way source export and explicitly authorized local dual release preparation.
 - Repository automation has not been activated remotely. The existing 1.1.1/code52 release and closed test remain active while the separately authorized 1.1.2 hotfix proceeds through submission.

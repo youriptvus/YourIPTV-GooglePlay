@@ -112,6 +112,10 @@ class MainActivity : RemoteActivity() {
     private data class VodSelection(val key: String, val position: Int)
     private val vodSelections = LinkedHashMap<String, VodSelection>()
     private val vodGroups = HashMap<Section, String>()
+    private var liveListingReturn: LiveListingReturn? = null
+    private var pendingLiveListingFocus: LiveListingReturn? = null
+    private val liveListingPreview = LiveStreamMemory()
+    private var previewReturnJob: Job? = null
     private var root: ViewGroup? = null
     private var navRail: View? = null
     private var contentColumn: View? = null
@@ -413,6 +417,67 @@ class MainActivity : RemoteActivity() {
 
     private fun groupKey(entry: GroupEntry) = entry.special?.let { "special:$it" } ?: "group:${entry.info.name}"
 
+    /** Keep browsing and playback separate: highlighting another channel must not retune the preview. */
+    private fun rememberLiveListing(capturePreview: Boolean = true) {
+        if (section != Section.TV || !::liveGrid.isInitialized) return
+        val p = playlist ?: return
+        val freshSource = app.repo.playlist(p.id) ?: return
+        val identity = app.repo.sourceIdentity(freshSource)
+        if (identity != app.repo.sourceIdentity(p)) return
+        val before = liveListingReturn
+        if (!capturePreview && before != null && !before.matches(p.id, identity)) {
+            liveListingReturn = null
+            liveListingPreview.clear()
+            return
+        }
+        val entry = groupEntries.getOrNull(selectedGroup) ?: return
+        if (liveGrid.items.any { it.playlistId != p.id }) return
+        val key = groupKey(entry)
+        val focused = if (loadedGroup == selectedGroup && loadJob?.isActive != true)
+            liveGrid.items.getOrNull(liveGrid.focusedRow)?.url
+        else before?.takeIf { it.matches(p.id, identity) && it.categoryKey == key }?.focusedUrl
+        liveListingReturn = LiveListingReturn(p.id, identity, key, focused)
+        if (!capturePreview) return
+        val playing = app.livePlayback.current?.takeIf { it.playlistId == p.id && !it.isLocal }
+        if (playing != null) liveListingPreview.remember(playing, app.livePlayback.queue, freshSource)
+        else liveListingPreview.clear()
+    }
+
+    /** Reopen only the preview that actually played here, with fresh source and parental checks. */
+    private fun restoreLivePreview() {
+        val saved = liveListingReturn ?: return
+        val p = playlist ?: return
+        if (!saved.matches(p.id, app.repo.sourceIdentity(p))) {
+            liveListingReturn = null
+            liveListingPreview.clear()
+            return
+        }
+        if (section != Section.TV || !previewAttached || pendingGuide != null || intent.hasExtra(EXTRA_GUIDE_CHANNEL) ||
+            returningFromPreviewPlayer || pendingResume || app.livePlayback.player != null || previewReturnJob?.isActive == true) return
+        val key = liveListingPreview.key?.takeIf { it.playlistId == p.id } ?: return
+        val input = userInputGeneration
+        val guideGeneration = explicitGuideGeneration
+        val restrictions = app.settings.restrictionStamp()
+        previewReturnJob = lifecycleScope.launch {
+            val (source, row, freshRows) = withContext(Dispatchers.IO) {
+                val source = app.repo.playlist(key.playlistId)
+                Triple(source, source?.let { app.repo.itemByUrl(it.id, key.url) },
+                    if (source != null) app.repo.items(source.id, ItemKind.LIVE, null) else emptyList())
+            }
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || isFinishing || section != Section.TV ||
+                !previewAttached || liveListingReturn !== saved || playlist?.id != p.id ||
+                app.settings.activePlaylistId != p.id || userInputGeneration != input ||
+                explicitGuideGeneration != guideGeneration || pendingGuide != null || intent.hasExtra(EXTRA_GUIDE_CHANNEL) ||
+                app.settings.restrictionStamp() != restrictions || app.livePlayback.player != null ||
+                app.repo.playlist(p.id)?.let(app.repo::sourceIdentity) != saved.sourceIdentity) return@launch
+            val item = liveListingPreview.resolve(source, row) ?: return@launch
+            if (item.isLocal || app.settings.isGroupHidden(item.group) || app.settings.isGroupLocked(item.group)) return@launch
+            val visible = freshRows.filter { !app.settings.isGroupHidden(it.group) && !app.settings.isGroupLocked(it.group) }
+            val queue = liveListingPreview.queue(item, visible)
+            // Normal selection owns the final catalog/PIN/connection-limit checks; never expand fullscreen here.
+            app.livePlayback.select(this@MainActivity, item, queue) { }
+        }
+    }
     private fun rememberVodSelection(item: MediaItem, position: Int) {
         // Touch activation need not focus a view, so remember it before opening details/options too.
         if (!vodMode()) return
@@ -722,9 +787,19 @@ class MainActivity : RemoteActivity() {
     private fun openGroupGuide(pos: Int) {
         explicitGuideInputGeneration = null
         handler.removeCallbacks(loadFocusedGroup)
+        val p = playlist
+        val entry = groupEntries.getOrNull(pos)
+        val restored = pendingLiveListingFocus?.takeIf {
+            p != null && entry != null && it.categoryKey == groupKey(entry) &&
+                it.matches(p.id, app.repo.playlist(p.id)?.let(app.repo::sourceIdentity).orEmpty())
+        }
+        pendingLiveListingFocus = null
         liveGrid.openAtNow()
-        if (pos == loadedGroup && loadJob?.isActive != true && liveGrid.items.isNotEmpty()) focusItemAt(0)
-        else selectGroup(pos, focusItems = true)
+        if (pos == loadedGroup && loadJob?.isActive != true && liveGrid.items.isNotEmpty()) {
+            val at = restored?.focusedUrl?.let { LiveListingReturn.focusedIndex(liveGrid.items, restored.playlistId, it) }
+                ?.takeIf { it >= 0 } ?: 0
+            focusItemAt(at)
+        } else selectGroup(pos, focusItems = true, focusUrl = restored?.focusedUrl, restoreLiveFocus = restored != null)
     }
 
     private fun guideGroupPos(group: String?): Int =
@@ -852,6 +927,7 @@ class MainActivity : RemoteActivity() {
             val idx = liveGrid.items.indexOfFirst { current != null && it.playlistId == current.playlistId && it.url == current.url }
             if (idx >= 0 && (idx != liveGrid.focusedRow || currentFocus?.let { isInside(it, itemsView) } != true)) focusItemAt(idx)
         }
+        if (!returningFromPreviewPlayer) restoreLivePreview()
         returningFromPreviewPlayer = false
         revealAfterResume = false
         if (active != null) {
@@ -869,6 +945,8 @@ class MainActivity : RemoteActivity() {
     }
 
     override fun onPause() {
+        if (app.isTrustedBuild) rememberLiveListing()
+        previewReturnJob?.cancel()
         vodForeground = false
         stopVodLayoutUpdates()
         super.onPause()
@@ -993,6 +1071,12 @@ class MainActivity : RemoteActivity() {
     private fun showSection(s: Section, requestFocus: Boolean = false) {
         listLoadGeneration++
         groupSelectionGeneration++
+        if (section == Section.TV) {
+            if (s != Section.TV) rememberLiveListing()
+            else if (pendingGuide == null && !returningFromPreviewPlayer) rememberLiveListing(capturePreview = false)
+        }
+        previewReturnJob?.cancel()
+        pendingLiveListingFocus = null
         if (section == Section.TV && s != Section.TV) detachPreview()
         handler.removeCallbacks(loadFocusedGroup)
         loadedGroup = -1
@@ -1056,9 +1140,12 @@ class MainActivity : RemoteActivity() {
             }
             else -> Unit
         }
+        if (s == Section.TV) restoreLivePreview()
     }
 
     private fun loadGroups(p: Playlist, kind: ItemKind, allLabel: String?, requestFocus: Boolean) {
+        val requestInput = userInputGeneration
+        val returningFullscreen = returningFromPreviewPlayer
         val requestGeneration = ++listLoadGeneration
         val requestSource = app.repo.sourceIdentity(p)
         val targetSection = section
@@ -1106,8 +1193,18 @@ class MainActivity : RemoteActivity() {
                 return@launch
             }
             val initial = if (kind == ItemKind.LIVE && allLabel != null) 1 else entries.indexOfFirst { it.special == null }.coerceAtLeast(0)
-            val restoredGroup = if (vodMode()) entries.indexOfFirst { groupKey(it) == vodGroups[section] }.takeIf { it >= 0 } else null
-            selectGroup(restoredGroup ?: if (section == lastSection && selectedGroup in entries.indices) selectedGroup else initial, focusItems = false, onCancel = {
+            val remembered = liveListingReturn?.takeIf {
+                kind == ItemKind.LIVE && !returningFullscreen && it.matches(p.id, requestSource)
+            }
+            val restoredGroup = if (vodMode()) entries.indexOfFirst { groupKey(it) == vodGroups[section] }.takeIf { it >= 0 }
+                else remembered?.categoryIndex(entries.map(::groupKey))?.takeIf { it >= 0 }
+            val destination = restoredGroup ?: if (remembered != null || (kind == ItemKind.LIVE && !returningFullscreen)) initial
+                else if (section == lastSection && selectedGroup in entries.indices) selectedGroup else initial
+            pendingLiveListingFocus = remembered?.let { saved ->
+                entries.getOrNull(destination)?.let { saved.copy(categoryKey = groupKey(it)) }
+            }
+            selectGroup(destination, focusItems = false, focusUrl = remembered?.focusedUrl,
+                restoreLiveFocus = remembered != null, onCancel = {
                 if (section == targetSection && playlist?.id == p.id) {
                     val fallback = groupEntries.indexOfFirst { it.special == SPECIAL_ALL }
                         .takeIf { it >= 0 } ?: groupEntries.indexOfFirst { it.special == SPECIAL_FAV }
@@ -1116,7 +1213,10 @@ class MainActivity : RemoteActivity() {
                 }
             })
             lastSection = section
-            if (requestFocus && !(vodMode() && restoreVodGrid)) groupsView.post { focusGroups() }
+            if (requestFocus && !(vodMode() && restoreVodGrid)) groupsView.post {
+                if (kind != ItemKind.LIVE || (section == targetSection && playlist?.id == p.id &&
+                    userInputGeneration == requestInput)) focusGroups()
+            }
         }
     }
 
@@ -1128,7 +1228,7 @@ class MainActivity : RemoteActivity() {
         else -> ItemKind.LIVE
     }
 
-    private fun selectGroup(pos: Int, focusItems: Boolean, focusUrl: String? = null, onCancel: (() -> Unit)? = null) {
+    private fun selectGroup(pos: Int, focusItems: Boolean, focusUrl: String? = null, restoreLiveFocus: Boolean = false, onCancel: (() -> Unit)? = null) {
         val p = playlist ?: return
         val requestSource = app.repo.sourceIdentity(p)
         val entry = groupEntries.getOrNull(pos) ?: return
@@ -1145,6 +1245,7 @@ class MainActivity : RemoteActivity() {
                 restrictionStamp != app.settings.restrictionStamp() || currentPosition < 0 ||
                 !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@select
             selectedGroup = currentPosition
+            if (!restoreLiveFocus) pendingLiveListingFocus = null
             if (vodMode()) vodGroups[section] = groupKey(entry)
             loadedGroup = currentPosition
             val locks = if (app.settings.hasPin()) app.settings.lockedGroups else emptySet()
@@ -1153,7 +1254,7 @@ class MainActivity : RemoteActivity() {
             if (section == Section.TV) title.text = "${Section.TV.label}  ·  ${entry.info.name}"
             val kind = currentKind()
             val m3uShows = kind == ItemKind.EPISODE
-            loadItems(focusItems, focusUrl) {
+            loadItems(focusItems, focusUrl, restoreLiveFocus) {
                 val list = when (entry.special) {
                     SPECIAL_FAV -> app.repo.favorites(p.id, kind)
                     SPECIAL_CONTINUE -> app.repo.continueWatching(p.id, kind)
@@ -1169,7 +1270,7 @@ class MainActivity : RemoteActivity() {
         } else doSelect()
     }
 
-    private fun loadItems(requestFocus: Boolean, focusUrl: String? = null, query: () -> List<MediaItem>) {
+    private fun loadItems(requestFocus: Boolean, focusUrl: String? = null, restoreLiveFocus: Boolean = false, query: () -> List<MediaItem>) {
         val p = playlist ?: return
         val requestSource = app.repo.sourceIdentity(p)
         val requestGeneration = ++listLoadGeneration
@@ -1182,7 +1283,10 @@ class MainActivity : RemoteActivity() {
         loadJob = lifecycleScope.launch {
             val (items, favs, at) = withContext(Dispatchers.IO) {
                 val list = app.repo.withWatchProgress(query().filter { !app.settings.isGroupHidden(it.group) })
-                val position = focusUrl?.let { u -> list.indexOfFirst { it.url == u } }?.takeIf { it >= 0 }
+                val position = focusUrl?.let { u ->
+                    if (targetSection == Section.TV) LiveListingReturn.focusedIndex(list, p.id, u)
+                    else list.indexOfFirst { it.url == u }
+                }?.takeIf { it >= 0 }
                     ?: if (isVod) VodGridPolicy.restore(list, saved?.key, saved?.position ?: 0).coerceAtLeast(0) else 0
                 Triple(list, app.repo.favorites(p.id).map { it.url }.toHashSet(), position)
             }
@@ -1193,7 +1297,7 @@ class MainActivity : RemoteActivity() {
                 showState("The playlist changed. Reopen the guide or category.", progress = false)
                 return@launch
             }
-            if (targetSection == Section.TV && focusUrl != null && items.none { it.url == focusUrl }) {
+            if (targetSection == Section.TV && !restoreLiveFocus && focusUrl != null && items.none { it.url == focusUrl }) {
                 clearGuideRequest()
                 showState("This channel is no longer available from its playlist.", progress = false)
                 return@launch
@@ -1270,7 +1374,7 @@ class MainActivity : RemoteActivity() {
     private fun emptyText() = when (section) {
         Section.FAVORITES -> "No favorites yet. Press MENU (or long-press OK) on a channel or movie and choose \"Add to favorites\"."
         Section.HISTORY -> "Nothing watched yet."
-        Section.RECORDINGS -> "No recordings or reminders.\n\nIn TV, open a category's guide and press MENU (or long-press OK) on a programme to record it or set a reminder. " +
+        Section.RECORDINGS -> "No recordings or reminders.\n\nIn TV, open a category's guide and press MENU (or long-press OK) on a program to record it or set a reminder. " +
             "Recordings are saved on this device."
         Section.SEARCH -> "No results."
         else -> if ((playlist?.lastUpdated ?: 0L) == 0L) "This playlist has not been loaded yet. Open Playlists and refresh it." else "This group is empty."
@@ -1696,7 +1800,7 @@ class MainActivity : RemoteActivity() {
         const val EXTRA_GUIDE_PLAYLIST = "guide_playlist"
         const val EXTRA_GUIDE_SOURCE_IDENTITY = "guide_source_identity"
         const val EXTRA_GUIDE_CHANNEL = "guide_channel"
-        const val SEARCH_HINT = "Type to search channel names, guide programmes, movies, and series."
+        const val SEARCH_HINT = "Type to search channel names, guide programs, movies, and series."
     }
 }
 

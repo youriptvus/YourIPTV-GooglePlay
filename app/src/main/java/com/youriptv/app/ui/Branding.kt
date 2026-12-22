@@ -81,7 +81,7 @@ object Branding {
 
 FREE FOR EVERYONE
 • Every feature in $name is available to every user.
-• No $name account, registration, purchase, activation code, licence key, trial, or subscription exists or is required.
+• No $name account, registration, purchase, activation code, license key, trial, or subscription exists or is required.
 • There are no paid feature locks or artificial limits on playlists, favorites, or devices. Settings PIN protection is a configuration safeguard.
 
 WHAT STILL APPLIES (NOT APP LICENSING)

@@ -8,6 +8,7 @@
     <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
 
     <queries>
+        <package android:name="us.youriptv.support" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="http" android:mimeType="video/*" />
@@ -79,6 +80,7 @@
         <activity android:name=".ui.SeriesActivity" android:exported="false" />
         <activity android:name=".ui.MovieDetailsActivity" android:exported="false" />
         <activity android:name=".ui.AboutActivity" android:exported="false" />
+        <activity android:name=".ui.SupportInstructionsActivity" android:exported="false" />
         <activity android:name=".ui.PrivacyActivity" android:exported="false" />
     </application>
 </manifest>
