@@ -162,7 +162,7 @@ class ManagedRecoveryProtocolTest {
         val standard = Base64.getEncoder().encodeToString(owner.public.encoded).chunked(64).joinToString("\n")
         val pem = "-----BEGIN PUBLIC KEY-----\n$standard\n-----END PUBLIC KEY-----\n"
         assertArrayEquals(owner.public.encoded, Protocol.parseOwnerPublicKey(pem)!!.encoded)
-        assertNull(Protocol.parseOwnerPublicKey("-----BEGIN PRIVATE KEY-----\n$standard\n-----END PRIVATE KEY-----"))
+        assertNull(Protocol.parseOwnerPublicKey("-----BEGIN CERTIFICATE-----\n$standard\n-----END CERTIFICATE-----"))
         assertNull(Protocol.parseOwnerPublicKey("x".repeat(8193)))
     }
 
