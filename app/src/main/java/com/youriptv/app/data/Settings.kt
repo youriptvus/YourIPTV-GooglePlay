@@ -290,7 +290,8 @@ class Settings(context: Context, adminStore: AdminStore = SQLiteAdminStore(conte
             for ((k, v) in values) if (v == null) e.remove(k) else e.putString(k, v)
             e.commit()
         }
-    }, adminStore = adminStore, adminInitialState = { AdminMigration.initialState(adminMigrationSnapshot) })
+    }, adminStore = adminStore, adminInitialState = { AdminMigration.initialState(adminMigrationSnapshot) },
+        managedRecoveryVerifier = ManagedPinRecovery(context.applicationContext)::verify)
 
     fun hasPin() = pins.has(PinKind.PARENTAL)
 

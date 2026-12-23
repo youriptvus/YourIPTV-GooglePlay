@@ -26,14 +26,14 @@ sealed class PinCheck {
 /**
  * Stores the parental PIN and optional custom Settings PIN as salted SHA-256 hashes.
  * Those stored PINs must differ. Admin authentication uses a separate per-installation
- * salted PIN. Owner-approved recovery remains part of existing local PIN checks.
+ * salted PIN. Managed-device recovery is separately authorized by device-bound signed policies.
  * After [MAX_ATTEMPTS] wrong entries a PIN is refused for an increasing time; the counter is persisted so restarting the app does not reset it.
  */
 class PinVault(
     private val store: StringStore,
     private val adminStore: AdminStore = UnconfiguredAdminStore,
     private val adminInitialState: () -> AdminState = { AdminState() },
-    private val recoveryVerifier: (String) -> Boolean = LocalPinRecovery::matches,
+    private val managedRecoveryVerifier: (PinKind, String, Boolean) -> Boolean = { _, _, _ -> false },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -77,7 +77,7 @@ class PinVault(
     /** Checks [pin] against the [kind] PIN, counting failures. A [kind] with no PIN set always passes. */
     fun check(kind: PinKind, pin: String): PinCheck {
         if (!has(kind)) return PinCheck.Ok
-        return checkCandidate(kind) { matches(kind, pin) || recoveryVerifier(pin) }
+        return checkCandidate(kind) { matches(kind, pin) || managedRecoveryVerifier(kind, pin, false) }
     }
 
     private fun adminState(): AdminState = try {
@@ -115,18 +115,21 @@ class PinVault(
 
     /** A custom Settings PIN grants ordinary protected Settings access, never Admin authority. */
     fun checkSettingsAccess(pin: String): PinCheck =
-        checkCandidate(PinKind.SETTINGS) { matches(PinKind.SETTINGS, pin) || matchesAdmin(pin) }
+        checkCandidate(PinKind.SETTINGS) {
+            matches(PinKind.SETTINGS, pin) || matchesAdmin(pin, allowManagedRecovery = false) ||
+                ((has(PinKind.SETTINGS) || hasAdmin()) && managedRecoveryVerifier(PinKind.SETTINGS, pin, false))
+        }
 
     /** Admin actions share the existing persisted Settings failure/lockout counter. */
     fun checkAdmin(pin: String): PinCheck =
         checkCandidate(PinKind.SETTINGS) { matchesAdmin(pin) }
 
-    private fun matchesAdmin(pin: String): Boolean {
+    private fun matchesAdmin(pin: String, allowManagedRecovery: Boolean = true): Boolean {
         val state = adminState()
         state.credential?.let { credential ->
             if (MessageDigest.isEqual(hash(pin, credential.salt).toByteArray(), credential.hash.toByteArray())) return true
         }
-        return recoveryVerifier(pin)
+        return state.credential != null && allowManagedRecovery && managedRecoveryVerifier(PinKind.SETTINGS, pin, true)
     }
 
     /** Both Settings policy checks share the same persisted counter, including when no custom PIN exists. */

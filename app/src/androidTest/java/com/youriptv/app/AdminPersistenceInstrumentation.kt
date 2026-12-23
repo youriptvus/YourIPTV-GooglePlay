@@ -22,9 +22,7 @@ import java.io.File
 
 /** Transaction rollback/reopen checks use only uniquely named generated data in an isolated app. */
 class AdminPersistenceInstrumentation : Instrumentation() {
-    private var recoveryInput: String? = null
     override fun onCreate(arguments: Bundle?) {
-        recoveryInput = arguments?.getString("recovery")
         super.onCreate(arguments)
         start()
     }
@@ -33,11 +31,6 @@ class AdminPersistenceInstrumentation : Instrumentation() {
         if (!targetContext.packageName.endsWith(".playtest") ||
             targetContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) {
             finish(Activity.RESULT_CANCELED, Bundle().apply { putString("error", "Isolated debug app required") })
-            return
-        }
-        val recovery = recoveryInput
-        if (recovery == null || !recovery.matches(Regex("\\d{4,8}"))) {
-            finish(Activity.RESULT_CANCELED, Bundle().apply { putString("error", "Private recovery fixture required") })
             return
         }
         waitForIdleSync()
@@ -208,7 +201,7 @@ class AdminPersistenceInstrumentation : Instrumentation() {
                 authority.close()
                 check(Settings(c, store(c)).pins.checkAdmin("826431") == PinCheck.Ok)
             }
-            step("hidden recovery uses existing local PIN checks without replacing saved credentials") {
+            step("unconfigured recovery input cannot authorize local PIN checks") {
                 val c = fixture("recovery_policy")
                 val authority = store(c)
                 val settings = Settings(c, authority)
@@ -216,16 +209,17 @@ class AdminPersistenceInstrumentation : Instrumentation() {
                 vault.set(PinKind.PARENTAL, "3931")
                 vault.set(PinKind.SETTINGS, "7162")
                 check(vault.setAdmin("826431"))
-                val saved = c.getSharedPreferences("settings", 0).all
+                val saved = c.getSharedPreferences("settings", 0).all.filterKeys { it.endsWith("_hash") || it.endsWith("_salt") }
                 val savedAdmin = authority.read()
-                check(vault.check(PinKind.PARENTAL, recovery) == PinCheck.Ok)
-                check(vault.check(PinKind.SETTINGS, recovery) == PinCheck.Ok)
-                check(vault.checkSettingsAccess(recovery) == PinCheck.Ok)
-                check(vault.checkAdmin(recovery) == PinCheck.Ok)
-                check(c.getSharedPreferences("settings", 0).all == saved && authority.read() == savedAdmin)
+                val unrelated = "not-a-local-credential"
+                check(vault.check(PinKind.PARENTAL, unrelated) is PinCheck.Wrong)
+                check(vault.check(PinKind.SETTINGS, unrelated) is PinCheck.Wrong)
+                check(vault.checkSettingsAccess(unrelated) is PinCheck.Wrong)
+                check(vault.checkAdmin(unrelated) is PinCheck.Wrong)
+                check(c.getSharedPreferences("settings", 0).all.filterKeys { it.endsWith("_hash") || it.endsWith("_salt") } == saved && authority.read() == savedAdmin)
                 check(!settings.settingsLockEnabled)
                 repeat(PinVault.MAX_ATTEMPTS) { vault.checkAdmin("9999") }
-                check(vault.checkSettingsAccess(recovery) is PinCheck.LockedOut)
+                check(vault.checkSettingsAccess(unrelated) is PinCheck.LockedOut)
                 check(Settings(c, store(c)).pins.checkAdmin("826431") is PinCheck.LockedOut)
             }
         } finally {

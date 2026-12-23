@@ -12,9 +12,11 @@ This candidate keeps the existing application identity and Play delivery policy.
 
 ## Recorded checks
 
+The resumed customer resource correction completed successfully: Android resource linking, 69 affected tests in seven classes, and release lint with zero errors and 317 warnings. The tests cover the new device-bound authorization protocol, PIN-field integration, persistent one-time consumption, failed writes, existing Admin migration and Settings policy. The separate owner-tool run passed 14 tests. The Play-specific test verifies that managed recovery is rejected in every local PIN route; Play release lint also completed successfully. These are targeted results, not a repeated complete application suite or managed-device provisioning test. Final signed-artifact preparation remains pending.
+
 Completed full suites are preserved rather than repeated. Navigation and Admin changes are checked separately; these results must not be described as a new complete suite on the final source revision.
 
-The latest affected host runs passed 59 Play checks, a separate three selected-source customer-flavor cases, and 65 customer checks. Current lint has zero errors, with 303 Play and 317 customer warnings. Twelve native cases passed for each frozen QA APK at its original execution and source scope. Actual Admin UI evidence is partial; remaining PIN-policy verification and production signing are held. Earlier native/UI results retain their preceding source scope. None of these results establishes complete release acceptance.
+Preserved earlier affected host runs passed 59 Play checks, a separate three selected-source customer-flavor cases, and 65 customer checks. Their lint had zero errors, with 303 Play and 317 customer warnings. Twelve native cases passed for each frozen QA APK at its original execution and source scope. Earlier native/UI results retain their preceding source scope; they do not certify the newly integrated managed policy. The new affected host checks above cover that integration without repeating unchanged playback or enrollment UI checks. None of these results alone establishes signed-artifact acceptance or remote publication.
 
 | Check | Result |
 | --- | --- |
@@ -54,7 +56,7 @@ The first short recall observation occurred during cold-start buffering and did 
 
 ## Limits
 
-Earlier phone and TV playback, catch-up, resume/history and episode-completion checks remain prior-candidate evidence. They are not silently repeated or counted as fresh tests of this candidate. Previously documented failures of particular HEVC files in both decoder modes, and provider-dependent catch-up startup delays, are not claimed fixed by these navigation or Admin changes. No universal device/provider compatibility, interruption endurance or long playback soak is claimed.
+Earlier phone and TV playback, catch-up, resume/history and episode-completion checks remain prior-candidate evidence. They are not silently repeated or counted as fresh tests of this candidate. The owner subsequently identified an expired trial account as the cause of the previously reported HEVC attempts. Those attempts do not establish an application decoder defect, and no decoder change or successful HEVC retest is claimed. Provider-dependent catch-up startup delays retain their original scope. No universal device/provider compatibility, interruption endurance or long playback soak is claimed.
 
 Earlier TV checks included actual provider Live TV and movie frames at their recorded original APK/source scopes. The later ordinary Live check adds only the three owner-confirmed moving-picture and sound observations listed above. Customer captures were unavailable at several checkpoints, and some Play captures were black after the banners disappeared; no capture protection was disabled and those images alone do not establish a decoder defect. No new phone testing, broad physical AV coverage or playback-stability soak is claimed. Recall after a finite interlude was previously checked after explicitly returning to Live TV; Right inside a movie remains a seek control. The companion launch check opened its existing installation without starting sharing, changing permissions or updating it.
 
